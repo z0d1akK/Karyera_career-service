@@ -82,6 +82,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -1232,10 +1233,11 @@ class DevelopmentPlanServiceTest {
                     .approvedBy(plan.getApprovedBy())
                     .build();
         });
+        stubActivityMapper();
     }
 
     private void stubActivityMapper() {
-        when(activityMapper.toResponseDto(any(DevelopmentActivity.class))).thenAnswer(invocation -> {
+        lenient().when(activityMapper.toResponseDto(any(DevelopmentActivity.class))).thenAnswer(invocation -> {
             DevelopmentActivity activity = invocation.getArgument(0);
             return DevelopmentActivityResponseDto.builder()
                     .id(activity.getId())

@@ -143,6 +143,7 @@ class PositionRequirementServiceTest {
                     .build();
             PositionRequirement requirement = requirement(RequirementStatus.PUBLISHED, 2);
             PositionRequirementResponseDto response = response(requirement);
+            when(accessService.isHr()).thenReturn(true);
             when(requirementRepository.findAll(any(Specification.class), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(requirement), PageRequest.of(1, 5), 6));
             when(requirementMapper.toResponseDto(requirement)).thenReturn(response);
@@ -154,7 +155,7 @@ class PositionRequirementServiceTest {
             assertThat(result.getTotalElements()).isEqualTo(6);
             assertThat(result.getTotalPages()).isEqualTo(2);
             assertThat(response.getSkills()).isEmpty();
-            verifyNoInteractions(accessService);
+            verify(accessService).isHr();
 
             @SuppressWarnings("unchecked")
             ArgumentCaptor<Specification<PositionRequirement>> specificationCaptor =
@@ -171,6 +172,7 @@ class PositionRequirementServiceTest {
         @Test
         @DisplayName("passes a null filter through as an unrestricted query")
         void shouldAcceptNullFilter() {
+            when(accessService.isHr()).thenReturn(true);
             when(requirementRepository.findAll(any(Specification.class), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of()));
 
@@ -194,6 +196,7 @@ class PositionRequirementServiceTest {
         @Test
         @DisplayName("returns an empty page without calling the mapper")
         void shouldReturnEmptyPage() {
+            when(accessService.isHr()).thenReturn(true);
             when(requirementRepository.findAll(any(Specification.class), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 20), 0));
 
@@ -355,6 +358,7 @@ class PositionRequirementServiceTest {
             RequiredSkill skill = storedSkill(SKILL_ID);
             RequiredSkillResponseDto skillResponse = RequiredSkillResponseDto.builder().id(skill.getId()).build();
             PositionRequirementResponseDto response = response(requirement);
+            when(accessService.isHr()).thenReturn(true);
             when(requirementRepository.findById(REQUIREMENT_ID)).thenReturn(Optional.of(requirement));
             when(requirementMapper.toResponseDto(requirement)).thenReturn(response);
             when(requiredSkillRepository.findAllByRequirementId(REQUIREMENT_ID)).thenReturn(List.of(skill));
@@ -364,7 +368,7 @@ class PositionRequirementServiceTest {
 
             assertThat(result).isSameAs(response);
             assertThat(result.getSkills()).containsExactly(skillResponse);
-            verifyNoInteractions(accessService);
+            verify(accessService).isHr();
         }
 
         @Test
@@ -666,6 +670,7 @@ class PositionRequirementServiceTest {
             older.setId(PREVIOUS_REQUIREMENT_ID);
             PositionRequirementResponseDto newerResponse = response(newer);
             PositionRequirementResponseDto olderResponse = response(older);
+            when(accessService.isHr()).thenReturn(true);
             when(requirementRepository.findAllByPositionIdAndGradeIdOrderByRevisionDesc(POSITION_ID, GRADE_ID))
                     .thenReturn(List.of(newer, older));
             when(requirementMapper.toResponseDto(newer)).thenReturn(newerResponse);
@@ -674,7 +679,7 @@ class PositionRequirementServiceTest {
 
             assertThat(positionRequirementService.history(POSITION_ID, GRADE_ID))
                     .containsExactly(newerResponse, olderResponse);
-            verifyNoInteractions(accessService);
+            verify(accessService, times(2)).isHr();
         }
 
         @Test
