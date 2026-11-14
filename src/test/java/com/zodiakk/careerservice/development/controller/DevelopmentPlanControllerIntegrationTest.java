@@ -127,7 +127,7 @@ class DevelopmentPlanControllerIntegrationTest extends AbstractIntegrationTest {
                         activityId
                 ))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(toJson(submitActivity(version(editedActivity)))))
+                        .content(toJson(submitActivity(version(activityOnPlan(approved, activityId))))))
                 .andExpect(status().isOk()));
 
         mockMvc.perform(hr(post("/api/v1/career/development-activities/{id}/verify", activityId))
@@ -189,7 +189,7 @@ class DevelopmentPlanControllerIntegrationTest extends AbstractIntegrationTest {
                         id(activity)
                 ))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(toJson(submitActivity(version(activity)))))
+                        .content(toJson(submitActivity(version(activityOnPlan(approved, id(activity)))))))
                 .andExpect(status().isOk()));
 
         mockMvc.perform(hr(post("/api/v1/career/development-activities/{id}/reject", id(activity)))
@@ -278,5 +278,14 @@ class DevelopmentPlanControllerIntegrationTest extends AbstractIntegrationTest {
 
     private static long version(JsonNode node) {
         return node.get("version").longValue();
+    }
+
+    private static JsonNode activityOnPlan(JsonNode plan, UUID activityId) {
+        for (JsonNode node : plan.get("activities")) {
+            if (activityId.toString().equals(node.get("id").asString())) {
+                return node;
+            }
+        }
+        throw new AssertionError("activity " + activityId + " is missing from the plan response");
     }
 }
