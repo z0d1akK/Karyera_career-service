@@ -492,11 +492,14 @@ class DevelopmentPlanServiceTest {
             when(accessService.currentEmployeeId()).thenReturn(ACTOR_ID);
             when(planRepository.saveAndFlush(plan)).thenReturn(plan);
             stubPlanMapper();
-            when(activityRepository.findAllByPlanIdOrderByDueDateAsc(PLAN_ID)).thenReturn(List.of());
+            DevelopmentActivity planned = activity(DevelopmentActivityStatus.PLANNED);
+            when(activityRepository.findAllByPlanIdOrderByDueDateAsc(PLAN_ID)).thenReturn(List.of(planned));
 
             DevelopmentPlanResponseDto response = service.approve(PLAN_ID, reviewRequest("ship it"));
 
             assertThat(plan.getStatus()).isEqualTo(DevelopmentPlanStatus.ACTIVE);
+            assertThat(planned.getStatus()).isEqualTo(DevelopmentActivityStatus.IN_PROGRESS);
+            verify(activityRepository).saveAll(List.of(planned));
             assertThat(plan.getApprovedBy()).isEqualTo(ACTOR_ID);
             assertThat(plan.getApprovedAt()).isNotNull();
             assertThat(response.getStatus()).isEqualTo(DevelopmentPlanStatus.ACTIVE);
@@ -740,7 +743,7 @@ class DevelopmentPlanServiceTest {
         @ParameterizedTest
         @EnumSource(
                 value = DevelopmentPlanStatus.class,
-                names = {"DRAFT", "CHANGES_REQUESTED", "ACTIVE"}
+                names = {"DRAFT", "CHANGES_REQUESTED"}
         )
         @DisplayName("adds a planned activity while the plan still accepts changes")
         void shouldAddActivity(DevelopmentPlanStatus status) {
@@ -768,7 +771,7 @@ class DevelopmentPlanServiceTest {
         @DisplayName("checks the skill before saving an activity that targets one")
         void shouldRequireSkill() {
             when(planRepository.findByIdForUpdate(PLAN_ID))
-                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.DRAFT)));
             when(employeeDirectory.requireSkill(SKILL_ID))
                     .thenThrow(ReferenceDataException.skillNotFound(SKILL_ID));
 
@@ -780,14 +783,14 @@ class DevelopmentPlanServiceTest {
         }
 
         @ParameterizedTest
-        @EnumSource(value = DevelopmentPlanStatus.class, names = {"SUBMITTED", "COMPLETED", "CANCELLED"})
-        @DisplayName("rejects activity changes on a submitted, completed or cancelled plan")
+        @EnumSource(value = DevelopmentPlanStatus.class, names = {"SUBMITTED", "ACTIVE", "COMPLETED", "CANCELLED"})
+        @DisplayName("rejects adding activities after the plan is submitted or closed")
         void shouldRejectLockedPlan(DevelopmentPlanStatus status) {
             when(planRepository.findByIdForUpdate(PLAN_ID)).thenReturn(Optional.of(plan(status)));
 
             assertThatThrownBy(() -> service.addActivity(PLAN_ID, activityRequest(null)))
                     .isInstanceOf(InvalidStateTransitionException.class)
-                    .hasMessage("План развития в состоянии %s не может быть переведён в состояние изменение мероприятий"
+                    .hasMessage("План развития в состоянии %s не может быть переведён в состояние добавление мероприятий"
                             .formatted(status.name()));
         }
     }
@@ -976,8 +979,8 @@ class DevelopmentPlanServiceTest {
         }
 
         @ParameterizedTest
-        @EnumSource(value = DevelopmentActivityStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "SUBMITTED")
-        @DisplayName("rejects verification unless the activity was submitted")
+        @EnumSource(value = DevelopmentActivityStatus.class, names = {"REJECTED", "COMPLETED", "CANCELLED"})
+        @DisplayName("rejects verification unless the activity is open for review")
         void shouldRejectVerification(DevelopmentActivityStatus status) {
             when(activityRepository.findByIdForUpdate(ACTIVITY_ID)).thenReturn(Optional.of(activity(status)));
             when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));
@@ -1015,8 +1018,8 @@ class DevelopmentPlanServiceTest {
         }
 
         @ParameterizedTest
-        @EnumSource(value = DevelopmentActivityStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "SUBMITTED")
-        @DisplayName("rejects a decision unless the activity was submitted")
+        @EnumSource(value = DevelopmentActivityStatus.class, names = {"REJECTED", "COMPLETED", "CANCELLED"})
+        @DisplayName("rejects a decision unless the activity is open for review")
         void shouldRejectWhenNotSubmitted(DevelopmentActivityStatus status) {
             when(activityRepository.findByIdForUpdate(ACTIVITY_ID)).thenReturn(Optional.of(activity(status)));
             when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));

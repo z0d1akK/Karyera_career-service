@@ -706,6 +706,7 @@ class CareerGoalServiceTest {
 
             assertThat(goal.getStatus()).isEqualTo(CareerGoalStatus.ACHIEVED);
             assertThat(result.getStatus()).isEqualTo(CareerGoalStatus.ACHIEVED);
+            verify(accessService).requireManagerOrHr(EMPLOYEE_ID);
             verify(goalRepository, never()).findFirstByEmployeeIdAndStatus(any(), any());
             verifyChangedEvent(CareerGoalStatus.ACHIEVED);
         }

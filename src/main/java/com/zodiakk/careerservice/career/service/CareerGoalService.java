@@ -185,7 +185,11 @@ public class CareerGoalService {
             CareerGoalStatus target
     ) {
         EmployeeCareerGoal goal = findGoalForUpdate(goalId);
-        accessService.requireSelfOrManager(goal.getEmployeeId());
+        if (target == CareerGoalStatus.ACHIEVED) {
+            accessService.requireManagerOrHr(goal.getEmployeeId());
+        } else {
+            accessService.requireSelfOrManager(goal.getEmployeeId());
+        }
 
         Long expectedVersion = dto == null ? null : dto.getExpectedVersion();
 

@@ -317,6 +317,8 @@ public class DevelopmentPlanService {
         plan.setApprovedBy(accessService.currentEmployeeId());
         plan.setApprovedAt(now);
 
+        startPlannedActivities(planId);
+
         saveReview(planId, PlanReviewDecision.APPROVED, dto.getComment(), now);
 
         DevelopmentPlan saved = planRepository.saveAndFlush(plan);
@@ -428,7 +430,7 @@ public class DevelopmentPlanService {
         DevelopmentPlan plan = findPlanForUpdate(planId);
         accessService.requireSelfOrManager(plan.getEmployeeId());
 
-        assertActivitiesEditable(plan);
+        assertActivitiesAddable(plan);
 
         DevelopmentActivity activity = createActivity(
                 plan,
@@ -514,7 +516,7 @@ public class DevelopmentPlanService {
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 
-        if (activity.getStatus() != DevelopmentActivityStatus.SUBMITTED) {
+        if (!isReviewableActivity(activity)) {
             throw new InvalidStateTransitionException(
                     "Мероприятие",
                     activity.getStatus().name(),
@@ -559,7 +561,7 @@ public class DevelopmentPlanService {
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 
-        if (activity.getStatus() != DevelopmentActivityStatus.SUBMITTED) {
+        if (!isReviewableActivity(activity)) {
             throw new InvalidStateTransitionException(
                     "Мероприятие",
                     activity.getStatus().name(),
@@ -792,6 +794,37 @@ public class DevelopmentPlanService {
                     "План развития",
                     plan.getStatus().name(),
                     "изменение"
+            );
+        }
+    }
+
+    private void startPlannedActivities(UUID planId) {
+        List<DevelopmentActivity> activities = activityRepository.findAllByPlanIdOrderByDueDateAsc(planId);
+        List<DevelopmentActivity> started = activities.stream()
+                .filter(activity -> activity.getStatus() == DevelopmentActivityStatus.PLANNED)
+                .toList();
+
+        if (started.isEmpty()) {
+            return;
+        }
+
+        started.forEach(activity -> activity.setStatus(DevelopmentActivityStatus.IN_PROGRESS));
+        activityRepository.saveAll(started);
+    }
+
+    private boolean isReviewableActivity(DevelopmentActivity activity) {
+        return activity.getStatus() == DevelopmentActivityStatus.PLANNED
+                || activity.getStatus() == DevelopmentActivityStatus.IN_PROGRESS
+                || activity.getStatus() == DevelopmentActivityStatus.SUBMITTED;
+    }
+
+    private void assertActivitiesAddable(DevelopmentPlan plan) {
+        if (plan.getStatus() != DevelopmentPlanStatus.DRAFT
+                && plan.getStatus() != DevelopmentPlanStatus.CHANGES_REQUESTED) {
+            throw new InvalidStateTransitionException(
+                    "План развития",
+                    plan.getStatus().name(),
+                    "добавление мероприятий"
             );
         }
     }
