@@ -773,7 +773,7 @@ class DevelopmentPlanServiceTest {
 
             assertThatThrownBy(() -> service.addActivity(PLAN_ID, activityRequest(SKILL_ID)))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Навык с идентификатором " + SKILL_ID + " не найден");
+                    .hasMessage("Навык не найден");
 
             verify(activityRepository, never()).save(any());
         }

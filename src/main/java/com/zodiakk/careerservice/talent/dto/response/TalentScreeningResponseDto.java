@@ -57,4 +57,7 @@ public class TalentScreeningResponseDto {
 
     @Schema(description = "Screening results ordered by rank")
     private List<ScreeningResultDto> results;
+
+    @Schema(description = "AI explanation of the ranking")
+    private String explanationText;
 }

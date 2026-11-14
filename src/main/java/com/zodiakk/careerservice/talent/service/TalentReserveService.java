@@ -391,6 +391,7 @@ public class TalentReserveService {
                 .map(decisionMapper::toResponseDto);
     }
 
+    @Transactional
     public TalentScreeningStartResponseDto startScreening(UUID reserveId) {
         accessService.requireHrOrAdmin();
 
@@ -407,13 +408,26 @@ public class TalentReserveService {
                         reserveId,
                         reserve.getTargetPositionId(),
                         reserve.getTargetGradeId(),
-                        requirementId
+                        requirementId,
+                        new ScreeningStartRequestDto.CandidateSelection(
+                                "FILTER",
+                                null,
+                                true,
+                                null,
+                                null,
+                                null
+                        )
                 )
         );
 
+        UUID jobId = response == null ? null : response.jobId();
+        reserve.setLastScreeningJobId(jobId);
+        reserve.setLastScreeningStatus(response == null ? null : response.status());
+        reserveRepository.save(reserve);
+
         return TalentScreeningStartResponseDto.builder()
                 .reserveId(reserveId)
-                .jobId(response == null ? null : response.jobId())
+                .jobId(jobId)
                 .status(response == null ? null : response.status())
                 .build();
     }
@@ -440,6 +454,7 @@ public class TalentReserveService {
                 .createdAt(screening == null ? null : screening.createdAt())
                 .completedAt(screening == null ? null : screening.completedAt())
                 .results(screening == null ? List.of() : screening.results())
+                .explanationText(screening == null ? null : screening.explanationText())
                 .build();
     }
 

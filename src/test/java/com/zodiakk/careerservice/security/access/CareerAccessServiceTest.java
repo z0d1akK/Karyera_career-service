@@ -112,11 +112,11 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is true for ADMIN")
-        void shouldBeTrueForAdmin() {
+        @DisplayName("is false for ADMIN")
+        void shouldBeFalseForAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThat(careerAccessService.isHrOrAdmin()).isTrue();
+            assertThat(careerAccessService.isHrOrAdmin()).isFalse();
         }
 
         @Test
@@ -165,11 +165,11 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is true for ADMIN")
-        void shouldBeTrueForAdmin() {
+        @DisplayName("is false for ADMIN")
+        void shouldBeFalseForAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThat(careerAccessService.isManagerOrAbove()).isTrue();
+            assertThat(careerAccessService.isManagerOrAbove()).isFalse();
         }
 
         @Test
@@ -204,13 +204,13 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("allows ADMIN")
-        void shouldAllowAdmin() {
+        @DisplayName("denies ADMIN")
+        void shouldDenyAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            careerAccessService.requireHrOrAdmin();
-
-            verifyNoInteractions(employeeDirectory);
+            assertThatThrownBy(() -> careerAccessService.requireHrOrAdmin())
+                    .isInstanceOf(AccessDeniedException.class)
+                    .hasMessage("Недостаточно прав для управления карьерными справочниками");
         }
 
         @Test
@@ -263,11 +263,12 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("allows ADMIN")
-        void shouldAllowAdmin() {
+        @DisplayName("denies ADMIN")
+        void shouldDenyAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            careerAccessService.requireManagerOrAbove();
+            assertThatThrownBy(() -> careerAccessService.requireManagerOrAbove())
+                    .isInstanceOf(AccessDeniedException.class);
         }
 
         @Test
@@ -296,13 +297,15 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("allows ADMIN without resolving the actor")
-        void shouldAllowAdmin() {
+        @DisplayName("denies ADMIN")
+        void shouldDenyAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
+            when(employeeDirectory.findByUserId(CURRENT_USER_ID)).thenReturn(actor());
+            when(employeeDirectory.getAccessScope(EMPLOYEE_ID, ACTOR_EMPLOYEE_ID))
+                    .thenReturn(scope(false, false));
 
-            careerAccessService.requireSelfOrManager(EMPLOYEE_ID);
-
-            verifyNoInteractions(employeeDirectory);
+            assertThatThrownBy(() -> careerAccessService.requireSelfOrManager(EMPLOYEE_ID))
+                    .isInstanceOf(AccessDeniedException.class);
         }
 
         @Test
@@ -371,13 +374,13 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("allows ADMIN without resolving the actor")
-        void shouldAllowAdmin() {
+        @DisplayName("denies ADMIN")
+        void shouldDenyAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
+            when(employeeDirectory.findByUserId(CURRENT_USER_ID)).thenReturn(actor());
 
-            careerAccessService.requireSelfOrAdmin(EMPLOYEE_ID);
-
-            verifyNoInteractions(employeeDirectory);
+            assertThatThrownBy(() -> careerAccessService.requireSelfOrAdmin(EMPLOYEE_ID))
+                    .isInstanceOf(AccessDeniedException.class);
         }
 
         @Test
@@ -432,13 +435,15 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("allows ADMIN without resolving the actor")
-        void shouldAllowAdmin() {
+        @DisplayName("denies ADMIN")
+        void shouldDenyAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
+            when(employeeDirectory.findByUserId(CURRENT_USER_ID)).thenReturn(actor());
+            when(employeeDirectory.getAccessScope(EMPLOYEE_ID, ACTOR_EMPLOYEE_ID))
+                    .thenReturn(scope(false, false));
 
-            careerAccessService.requireManagerOrHr(EMPLOYEE_ID);
-
-            verifyNoInteractions(employeeDirectory);
+            assertThatThrownBy(() -> careerAccessService.requireManagerOrHr(EMPLOYEE_ID))
+                    .isInstanceOf(AccessDeniedException.class);
         }
 
         @Test

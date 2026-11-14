@@ -1,0 +1,119 @@
+databaseChangeLog:
+  - changeSet:
+      id: 018-seed-demo-career
+      author: zodiakk
+      comment: Published Java track, position requirements and talent reserve
+      changes:
+        - sql:
+            dbms: postgresql
+            splitStatements: true
+            sql: |
+              INSERT INTO career_tracks (id, code, name, description, type, status, version, created_at, updated_at, created_by)
+              VALUES (
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000801',
+                  'JAVA_BACKEND',
+                  'Java Backend',
+                  'Вертикальный трек Java-разработчика',
+                  'VERTICAL',
+                  'PUBLISHED',
+                  0,
+                  NOW(),
+                  NOW(),
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000203'
+              )
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO career_track_nodes (id, track_id, position_id, grade_id, label, description, display_order, is_entry_point)
+              SELECT v.id, t.id, v.position_id, v.grade_id, v.label, v.description, v.display_order, v.is_entry_point
+              FROM (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000811'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000040'::uuid, 'Junior Java', 'Входная точка', 0, TRUE),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000812'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, 'Middle Java', 'Самостоятельная разработка', 1, FALSE),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000813'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, 'Senior Java', 'Старший разработчик', 2, FALSE)
+              ) AS v(id, position_id, grade_id, label, description, display_order, is_entry_point)
+              JOIN career_tracks t ON t.id = '9a1b0c2d-3e4f-4a5b-8c7d-000000000801' OR t.code = 'JAVA_BACKEND'
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO career_transitions (id, source_node_id, target_node_id, transition_type, description, estimated_months, active)
+              SELECT v.id, v.source_node_id, v.target_node_id, 'PROMOTION', v.description, v.estimated_months, TRUE
+              FROM (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000821'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000811'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000812'::uuid, 'Junior → Middle', 18),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000822'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000812'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000813'::uuid, 'Middle → Senior', 24)
+              ) AS v(id, source_node_id, target_node_id, description, estimated_months)
+              WHERE EXISTS (SELECT 1 FROM career_track_nodes n WHERE n.id = v.source_node_id)
+                AND EXISTS (SELECT 1 FROM career_track_nodes n WHERE n.id = v.target_node_id)
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO career_track_revisions (id, track_id, revision, status, snapshot, published_at, published_by, created_at)
+              SELECT
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000831',
+                  t.id,
+                  1,
+                  'PUBLISHED',
+                  '{"code":"JAVA_BACKEND","name":"Java Backend","type":"VERTICAL"}'::jsonb,
+                  NOW(),
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000203',
+                  NOW()
+              FROM career_tracks t
+              WHERE t.id = '9a1b0c2d-3e4f-4a5b-8c7d-000000000801' OR t.code = 'JAVA_BACKEND'
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO position_requirements (
+                  id, position_id, grade_id, revision, status, description, min_experience_months,
+                  published_at, published_by, version, created_at, updated_at
+              )
+              SELECT v.id, v.position_id, v.grade_id, 1, 'PUBLISHED', v.description, v.min_experience_months,
+                     NOW(), '9a1b0c2d-3e4f-4a5b-8c7d-000000000203', 0, NOW(), NOW()
+              FROM (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000841'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, 'Требования Middle Java', 24),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000842'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, 'Требования Senior Java', 48)
+              ) AS v(id, position_id, grade_id, description, min_experience_months)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM position_requirements pr
+                  WHERE pr.position_id = v.position_id AND pr.grade_id = v.grade_id AND pr.revision = 1
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM position_requirements pr
+                  WHERE pr.position_id = v.position_id AND pr.grade_id = v.grade_id AND pr.status = 'PUBLISHED'
+              )
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO required_skills (id, requirement_id, skill_id, required_level, weight, mandatory, description)
+              SELECT v.id, pr.id, v.skill_id, v.required_level, v.weight, v.mandatory, v.description
+              FROM (
+                  VALUES
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000851'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000060'::uuid, 3, 0.40, TRUE, 'Java'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000852'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000061'::uuid, 3, 0.30, TRUE, 'Spring'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000853'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000062'::uuid, 2, 0.20, FALSE, 'PostgreSQL'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000854'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000041'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000063'::uuid, 2, 0.10, FALSE, 'Коммуникация'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000855'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000060'::uuid, 4, 0.40, TRUE, 'Java'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000856'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000061'::uuid, 4, 0.30, TRUE, 'Spring'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000857'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000062'::uuid, 3, 0.20, TRUE, 'PostgreSQL'),
+                  ('9a1b0c2d-3e4f-4a5b-8c7d-000000000858'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000030'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000042'::uuid, '9a1b0c2d-3e4f-4a5b-8c7d-000000000063'::uuid, 3, 0.10, FALSE, 'Коммуникация')
+              ) AS v(id, position_id, grade_id, skill_id, required_level, weight, mandatory, description)
+              JOIN position_requirements pr
+                ON pr.position_id = v.position_id
+               AND pr.grade_id = v.grade_id
+               AND pr.status = 'PUBLISHED'
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO talent_reserves (
+                  id, name, description, target_position_id, target_grade_id, status,
+                  effective_from, effective_to, version, created_at, updated_at, created_by
+              ) VALUES (
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000901',
+                  'Резерв Senior Java',
+                  'Кандидаты на старшего Java-разработчика',
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000030',
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000042',
+                  'ACTIVE',
+                  CURRENT_DATE,
+                  NULL,
+                  0,
+                  NOW(),
+                  NOW(),
+                  '9a1b0c2d-3e4f-4a5b-8c7d-000000000203'
+              )
+              ON CONFLICT DO NOTHING;

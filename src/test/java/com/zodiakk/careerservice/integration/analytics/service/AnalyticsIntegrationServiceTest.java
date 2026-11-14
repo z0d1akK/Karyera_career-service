@@ -94,7 +94,8 @@ class AnalyticsIntegrationServiceTest {
                     1,
                     0,
                     null,
-                    List.of()
+                    List.of(),
+                    null
             );
             when(client.getScreening(JOB_ID)).thenReturn(screening);
 
@@ -115,6 +116,6 @@ class AnalyticsIntegrationServiceTest {
     }
 
     private ScreeningStartRequestDto request() {
-        return new ScreeningStartRequestDto(RESERVE_ID, POSITION_ID, GRADE_ID, REQUIREMENT_ID);
+        return new ScreeningStartRequestDto(RESERVE_ID, POSITION_ID, GRADE_ID, REQUIREMENT_ID, null);
     }
 }

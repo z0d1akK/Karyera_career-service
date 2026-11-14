@@ -215,7 +215,8 @@ class TalentReserveControllerIntegrationTest extends AbstractIntegrationTest {
                                 "ELIGIBLE",
                                 true,
                                 null
-                        ))
+                        )),
+                        null
                 ));
     }
 

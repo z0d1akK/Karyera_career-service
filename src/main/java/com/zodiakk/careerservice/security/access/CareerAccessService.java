@@ -25,25 +25,33 @@ public class CareerAccessService {
         return employeeDirectory.findByUserId(currentUserId()).id();
     }
 
+    public boolean isHr() {
+        return SecurityUtils.hasRole(SecurityConstants.HR_AUTHORITY);
+    }
+
+    public boolean isAdmin() {
+        return SecurityUtils.hasRole(SecurityConstants.ADMIN_AUTHORITY);
+    }
+
     public boolean isHrOrAdmin() {
-        return SecurityUtils.hasAnyRole(
-                SecurityConstants.HR_AUTHORITY,
-                SecurityConstants.ADMIN_AUTHORITY
-        );
+        return isHr();
     }
 
     public boolean isManagerOrAbove() {
         return SecurityUtils.hasAnyRole(
                 SecurityConstants.MANAGER_AUTHORITY,
-                SecurityConstants.HR_AUTHORITY,
-                SecurityConstants.ADMIN_AUTHORITY
+                SecurityConstants.HR_AUTHORITY
         );
     }
 
-    public void requireHrOrAdmin() {
-        if (!isHrOrAdmin()) {
+    public void requireHrOnly() {
+        if (!isHr()) {
             throw new AccessDeniedException("Недостаточно прав для управления карьерными справочниками");
         }
+    }
+
+    public void requireHrOrAdmin() {
+        requireHrOnly();
     }
 
     public void requireManagerOrAbove() {
@@ -52,11 +60,8 @@ public class CareerAccessService {
         }
     }
 
-    /**
-     * Allows the acting employee themself and, additionally, HR/ADMIN and the employee's manager.
-     */
     public void requireSelfOrManager(UUID employeeId) {
-        if (isHrOrAdmin()) {
+        if (isHr()) {
             return;
         }
 
@@ -73,11 +78,8 @@ public class CareerAccessService {
         }
     }
 
-    /**
-     * Allows only the acting employee themself (HR/ADMIN are not impersonating in this flow).
-     */
     public void requireSelfOrAdmin(UUID employeeId) {
-        if (isHrOrAdmin()) {
+        if (isHr()) {
             return;
         }
 
@@ -86,11 +88,8 @@ public class CareerAccessService {
         }
     }
 
-    /**
-     * Allows the employee's manager, HR and ADMIN. The employee themself is not eligible.
-     */
     public void requireManagerOrHr(UUID employeeId) {
-        if (isHrOrAdmin()) {
+        if (isHr()) {
             return;
         }
 
@@ -103,9 +102,6 @@ public class CareerAccessService {
         }
     }
 
-    /**
-     * Manager-of relationship check that never treats the employee as their own manager.
-     */
     public boolean isManagerOf(UUID employeeId) {
         UUID actorEmployeeId = currentEmployeeId();
 

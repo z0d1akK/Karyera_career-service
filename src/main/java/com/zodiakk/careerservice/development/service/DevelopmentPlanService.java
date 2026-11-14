@@ -4,6 +4,7 @@ import com.zodiakk.careerservice.career.repository.EmployeeCareerGoalRepository;
 import com.zodiakk.careerservice.common.constants.KafkaEventConstants;
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.enums.DevelopmentActivityStatus;
+import com.zodiakk.careerservice.common.enums.DevelopmentActivityType;
 import com.zodiakk.careerservice.common.enums.DevelopmentPlanStatus;
 import com.zodiakk.careerservice.common.enums.EvidenceVerificationStatus;
 import com.zodiakk.careerservice.common.enums.PlanReviewDecision;
@@ -48,6 +49,10 @@ import com.zodiakk.careerservice.integration.project.dto.TaskCompletionEvidenceD
 import com.zodiakk.careerservice.integration.project.service.ProjectDirectoryService;
 import com.zodiakk.careerservice.outbox.service.OutboxEventService;
 import com.zodiakk.careerservice.security.access.CareerAccessService;
+import com.zodiakk.careerservice.integration.analytics.client.AnalyticsAssessmentClient;
+import com.zodiakk.careerservice.integration.analytics.dto.InternalAssessmentDto;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -56,7 +61,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -95,6 +99,10 @@ public class DevelopmentPlanService {
     private final OutboxEventService outboxEventService;
 
     private final CareerAccessService accessService;
+
+    private final AnalyticsAssessmentClient analyticsAssessmentClient;
+
+    private final ObjectMapper objectMapper;
 
     public Page<DevelopmentPlanResponseDto> listByEmployee(
             UUID employeeId,
@@ -156,6 +164,78 @@ public class DevelopmentPlanService {
         }
 
         return toResponse(saved);
+    }
+
+    @Transactional
+    public DevelopmentPlanResponseDto fromAssessment(UUID assessmentId) {
+        InternalAssessmentDto assessment = analyticsAssessmentClient.get(assessmentId);
+        if (assessment == null || assessment.employeeId() == null) {
+            throw new InvalidStateTransitionException("Оценка не найдена");
+        }
+        accessService.requireManagerOrHr(assessment.employeeId());
+
+        InternalAssessmentDto.Recommendation latest = assessment.recommendations() == null || assessment.recommendations().isEmpty()
+                ? null
+                : assessment.recommendations().getFirst();
+        if (latest == null || latest.content() == null || latest.content().isBlank()) {
+            throw new InvalidStateTransitionException("Нет AI-рекомендаций для черновика ИПР");
+        }
+
+        JsonNode root = objectMapper.readTree(latest.content());
+        JsonNode items = root.path("development").path("recommendations");
+        if (!items.isArray() || items.isEmpty()) {
+            throw new InvalidStateTransitionException("Нет AI-рекомендаций для черновика ИПР");
+        }
+
+        DevelopmentPlanCreateRequestDto dto = DevelopmentPlanCreateRequestDto.builder()
+                .employeeId(assessment.employeeId())
+                .title("ИПР по результатам оценки")
+                .description("Черновик сформирован из AI-рекомендаций. Согласование остаётся ручным.")
+                .startDate(java.time.LocalDate.now())
+                .targetDate(java.time.LocalDate.now().plusMonths(6))
+                .activities(new java.util.ArrayList<>())
+                .build();
+
+        for (JsonNode item : items) {
+            dto.getActivities().add(DevelopmentPlanActivityItemDto.builder()
+                    .skillId(uuidOrNull(item.path("skillId").asString(null)))
+                    .title(blankTo(item.path("title").asString(null), "Мероприятие развития"))
+                    .description(item.path("description").asString(null))
+                    .activityType(mapType(item.path("type").asString(null)))
+                    .dueDate(java.time.LocalDate.now().plusMonths(3))
+                    .build());
+        }
+
+        return create(dto);
+    }
+
+    public List<DevelopmentPlanResponseDto> listInternal(UUID employeeId) {
+        return planRepository.findAllByEmployeeId(employeeId).stream().map(this::toResponse).toList();
+    }
+
+    private UUID uuidOrNull(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return UUID.fromString(value);
+    }
+
+    private String blankTo(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private DevelopmentActivityType mapType(String type) {
+        if (type == null) {
+            return DevelopmentActivityType.SELF_STUDY;
+        }
+        return switch (type.trim().toUpperCase()) {
+            case "TRAINING", "COURSE" -> DevelopmentActivityType.TRAINING;
+            case "CERTIFICATION" -> DevelopmentActivityType.CERTIFICATION;
+            case "PROJECT_PRACTICE", "PROJECT_EXPERIENCE", "PROJECT" -> DevelopmentActivityType.PROJECT_PRACTICE;
+            case "MENTORING" -> DevelopmentActivityType.MENTORING;
+            case "PRACTICAL_TASK" -> DevelopmentActivityType.PRACTICAL_TASK;
+            default -> DevelopmentActivityType.SELF_STUDY;
+        };
     }
 
     public DevelopmentPlanResponseDto get(UUID planId) {
@@ -663,6 +743,7 @@ public class DevelopmentPlanService {
         response.setTotalActivities(total);
         response.setCompletedActivities(completed);
         response.setProgressPercent(percent(completed, total));
+        response.setActivities(activities.stream().map(this::toResponse).toList());
 
         return response;
     }

@@ -41,4 +41,6 @@ public final class KafkaEventConstants {
     public static final String CAREER_ASSESSMENT_COMPLETED = "CareerAssessmentCompleted";
 
     public static final String TALENT_RESERVE_SCREENING_COMPLETED = "TalentReserveScreeningCompleted";
+
+    public static final String TALENT_RESERVE_SCREENING_FAILED = "TalentReserveScreeningFailed";
 }

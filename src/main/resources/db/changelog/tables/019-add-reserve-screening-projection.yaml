@@ -1,0 +1,24 @@
+databaseChangeLog:
+
+  - changeSet:
+      id: 019-add-reserve-screening-projection
+      author: zodiakk
+      changes:
+        - addColumn:
+            tableName: talent_reserves
+            columns:
+              - column:
+                  name: last_screening_job_id
+                  type: UUID
+              - column:
+                  name: last_screening_status
+                  type: VARCHAR(25)
+              - column:
+                  name: last_screening_candidate_count
+                  type: INTEGER
+              - column:
+                  name: last_screening_evaluated_count
+                  type: INTEGER
+              - column:
+                  name: last_screening_failed_count
+                  type: INTEGER

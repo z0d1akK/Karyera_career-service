@@ -57,6 +57,8 @@ public class DevelopmentPlanResponseDto {
     @Schema(description = "Development progress as a percentage")
     private Integer progressPercent;
 
+    private List<DevelopmentActivityResponseDto> activities;
+
     @Schema(description = "Number of activities in the plan")
     private Long totalActivities;
 

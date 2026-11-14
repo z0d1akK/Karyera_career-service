@@ -19,6 +19,7 @@ public record TalentScreeningDto(
         Integer evaluatedCount,
         Integer failedCount,
         OffsetDateTime completedAt,
-        List<ScreeningResultDto> results
+        List<ScreeningResultDto> results,
+        String explanationText
 ) {
 }

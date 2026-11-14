@@ -53,4 +53,19 @@ public class TalentReserveResponseDto {
 
     @Schema(description = "Number of reserve candidates")
     private Long candidateCount;
+
+    @Schema(description = "Last screening job id")
+    private UUID lastScreeningJobId;
+
+    @Schema(description = "Last screening status")
+    private String lastScreeningStatus;
+
+    @Schema(description = "Last screening candidate count")
+    private Integer lastScreeningCandidateCount;
+
+    @Schema(description = "Last screening evaluated count")
+    private Integer lastScreeningEvaluatedCount;
+
+    @Schema(description = "Last screening failed count")
+    private Integer lastScreeningFailedCount;
 }

@@ -7,6 +7,8 @@ import com.zodiakk.careerservice.career.dto.response.RequiredSkillResponseDto;
 import com.zodiakk.careerservice.career.service.CareerTrackService;
 import com.zodiakk.careerservice.career.service.PositionRequirementService;
 import com.zodiakk.careerservice.common.dto.response.ApiErrorResponse;
+import com.zodiakk.careerservice.development.dto.response.DevelopmentPlanResponseDto;
+import com.zodiakk.careerservice.development.service.DevelopmentPlanService;
 import com.zodiakk.careerservice.internal.dto.InternalAvailableTargetsResponseDto;
 import com.zodiakk.careerservice.internal.dto.InternalRequirementResponseDto;
 import com.zodiakk.careerservice.talent.dto.response.TalentReserveContextDto;
@@ -37,6 +39,8 @@ public class InternalCareerController {
 
     private final TalentReserveService talentReserveService;
 
+    private final DevelopmentPlanService developmentPlanService;
+
     @GetMapping("/requirements/current")
     @Operation(summary = "Get the current published requirement for a position and grade")
     @ApiResponse(responseCode = "200", description = "Current requirement found",
@@ -59,7 +63,7 @@ public class InternalCareerController {
     public ResponseEntity<InternalRequirementResponseDto> requirement(
             @Parameter(description = "Requirement identifier", required = true) @PathVariable UUID requirementId
     ) {
-        return ResponseEntity.ok(toInternal(requirementService.get(requirementId)));
+        return ResponseEntity.ok(toInternal(requirementService.getForInternal(requirementId)));
     }
 
     @GetMapping("/tracks/{trackId}/available-targets")
@@ -92,6 +96,13 @@ public class InternalCareerController {
             @Parameter(description = "Talent reserve identifier", required = true) @PathVariable UUID reserveId
     ) {
         return ResponseEntity.ok(talentReserveService.context(reserveId));
+    }
+
+    @GetMapping("/employees/{employeeId}/development-plans")
+    public ResponseEntity<List<DevelopmentPlanResponseDto>> developmentPlans(
+            @PathVariable UUID employeeId
+    ) {
+        return ResponseEntity.ok(developmentPlanService.listInternal(employeeId));
     }
 
     private InternalRequirementResponseDto toInternal(PositionRequirementResponseDto response) {

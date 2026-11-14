@@ -4,7 +4,6 @@ import com.zodiakk.careerservice.career.dto.request.action.PositionRequirementUp
 import com.zodiakk.careerservice.career.dto.request.action.RequiredSkillItemDto;
 import com.zodiakk.careerservice.career.dto.request.filter.PositionRequirementFilterDto;
 import com.zodiakk.careerservice.career.dto.response.PositionRequirementResponseDto;
-import com.zodiakk.careerservice.career.dto.response.RequiredSkillResponseDto;
 import com.zodiakk.careerservice.career.entity.PositionRequirement;
 import com.zodiakk.careerservice.career.entity.RequiredSkill;
 import com.zodiakk.careerservice.career.mapper.PositionRequirementMapper;
@@ -20,6 +19,7 @@ import com.zodiakk.careerservice.common.exception.domain.DuplicateResourceExcept
 import com.zodiakk.careerservice.common.exception.domain.ImmutableResourceException;
 import com.zodiakk.careerservice.common.exception.domain.InvalidStateTransitionException;
 import com.zodiakk.careerservice.common.exception.domain.PositionRequirementNotFoundException;
+import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupItemDto;
 import com.zodiakk.careerservice.integration.employee.service.EmployeeDirectoryService;
 import com.zodiakk.careerservice.outbox.service.OutboxEventService;
 import com.zodiakk.careerservice.security.access.CareerAccessService;
@@ -35,6 +35,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -59,6 +60,12 @@ public class PositionRequirementService {
             PositionRequirementFilterDto filter,
             PageRequestDto pageRequest
     ) {
+        if (!accessService.isHr()) {
+            if (filter == null) {
+                filter = new PositionRequirementFilterDto();
+            }
+            filter.setStatus(RequirementStatus.PUBLISHED);
+        }
         return requirementRepository.findAll(
                         PositionRequirementSpecification.filter(filter),
                         PositionRequirementPageableFactory.create(pageRequest)
@@ -94,6 +101,14 @@ public class PositionRequirementService {
     }
 
     public PositionRequirementResponseDto get(UUID requirementId) {
+        PositionRequirement requirement = findRequirement(requirementId);
+        if (!accessService.isHr() && requirement.getStatus() != RequirementStatus.PUBLISHED) {
+            throw PositionRequirementNotFoundException.requirement(requirementId);
+        }
+        return toResponse(requirement);
+    }
+
+    public PositionRequirementResponseDto getForInternal(UUID requirementId) {
         return toResponse(findRequirement(requirementId));
     }
 
@@ -181,24 +196,42 @@ public class PositionRequirementService {
     }
 
     public PositionRequirementResponseDto current(UUID positionId, UUID gradeId) {
-        PositionRequirement requirement = requirementRepository
+        return requirementRepository
                 .findFirstByPositionIdAndGradeIdAndStatusOrderByRevisionDesc(
                         positionId,
                         gradeId,
                         RequirementStatus.PUBLISHED
                 )
-                .orElseThrow(() -> PositionRequirementNotFoundException.of(
-                        "Актуальные требования для должности " + positionId
-                                + " и грейда " + gradeId + " не найдены"
-                ));
+                .map(this::toResponse)
+                .orElseThrow(() -> PositionRequirementNotFoundException.of(missingCurrentRequirement(positionId, gradeId)));
+    }
 
-        return toResponse(requirement);
+    private String missingCurrentRequirement(UUID positionId, UUID gradeId) {
+        String positionName = catalogName(() -> employeeDirectory.findPositions(List.of(positionId)).get(positionId));
+        String gradeName = catalogName(() -> employeeDirectory.findGrades(List.of(gradeId)).get(gradeId));
+        if (positionName == null || gradeName == null) {
+            return "Опубликованные требования для выбранной должности и грейда не найдены";
+        }
+        return "Опубликованные требования для должности «" + positionName + "» и грейда «" + gradeName + "» не найдены";
+    }
+
+    private String catalogName(Supplier<ReferenceLookupItemDto> lookup) {
+        try {
+            ReferenceLookupItemDto item = lookup.get();
+            if (item != null && item.name() != null && !item.name().isBlank()) {
+                return item.name();
+            }
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+        return null;
     }
 
     public List<PositionRequirementResponseDto> history(UUID positionId, UUID gradeId) {
         return requirementRepository
                 .findAllByPositionIdAndGradeIdOrderByRevisionDesc(positionId, gradeId)
                 .stream()
+                .filter(requirement -> accessService.isHr() || requirement.getStatus() == RequirementStatus.PUBLISHED)
                 .map(this::toResponse)
                 .toList();
     }

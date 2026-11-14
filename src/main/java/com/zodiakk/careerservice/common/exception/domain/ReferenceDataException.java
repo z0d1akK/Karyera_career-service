@@ -9,18 +9,18 @@ public class ReferenceDataException extends ConflictException {
     }
 
     public static ReferenceDataException positionNotFound(Object id) {
-        return new ReferenceDataException("Должность с идентификатором " + id + " не найдена");
+        return new ReferenceDataException("Должность не найдена");
     }
 
     public static ReferenceDataException gradeNotFound(Object id) {
-        return new ReferenceDataException("Грейд с идентификатором " + id + " не найден");
+        return new ReferenceDataException("Грейд не найден");
     }
 
     public static ReferenceDataException skillNotFound(Object id) {
-        return new ReferenceDataException("Навык с идентификатором " + id + " не найден");
+        return new ReferenceDataException("Навык не найден");
     }
 
     public static ReferenceDataException employeeNotFound(Object id) {
-        return new ReferenceDataException("Сотрудник с идентификатором " + id + " не найден");
+        return new ReferenceDataException("Сотрудник не найден");
     }
 }

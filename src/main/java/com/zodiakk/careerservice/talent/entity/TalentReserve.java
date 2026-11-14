@@ -46,4 +46,19 @@ public class TalentReserve extends VersionedCreatedByEntity {
     @Column(name = "effective_to")
     private LocalDate effectiveTo;
 
+    @Column(name = "last_screening_job_id")
+    private UUID lastScreeningJobId;
+
+    @Column(name = "last_screening_status", length = 25)
+    private String lastScreeningStatus;
+
+    @Column(name = "last_screening_candidate_count")
+    private Integer lastScreeningCandidateCount;
+
+    @Column(name = "last_screening_evaluated_count")
+    private Integer lastScreeningEvaluatedCount;
+
+    @Column(name = "last_screening_failed_count")
+    private Integer lastScreeningFailedCount;
+
 }

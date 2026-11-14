@@ -952,7 +952,8 @@ class TalentReserveServiceTest {
                     3,
                     1,
                     completedAt,
-                    List.of(result)
+                    List.of(result),
+                    null
             );
             when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
             when(analyticsIntegrationService.getScreening(JOB_ID)).thenReturn(screening);

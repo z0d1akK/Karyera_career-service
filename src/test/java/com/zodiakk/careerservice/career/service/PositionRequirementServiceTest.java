@@ -20,6 +20,7 @@ import com.zodiakk.careerservice.common.exception.domain.DuplicateResourceExcept
 import com.zodiakk.careerservice.common.exception.domain.ImmutableResourceException;
 import com.zodiakk.careerservice.common.exception.domain.InvalidStateTransitionException;
 import com.zodiakk.careerservice.common.exception.domain.PositionRequirementNotFoundException;
+import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupItemDto;
 import com.zodiakk.careerservice.integration.employee.service.EmployeeDirectoryService;
 import com.zodiakk.careerservice.outbox.service.OutboxEventService;
 import com.zodiakk.careerservice.security.access.CareerAccessService;
@@ -638,11 +639,16 @@ class PositionRequirementServiceTest {
                     GRADE_ID,
                     RequirementStatus.PUBLISHED
             )).thenReturn(Optional.empty());
+            when(employeeDirectory.findPositions(List.of(POSITION_ID)))
+                    .thenReturn(Map.of(POSITION_ID, new ReferenceLookupItemDto(POSITION_ID, "Руководитель разработки", true)));
+            when(employeeDirectory.findGrades(List.of(GRADE_ID)))
+                    .thenReturn(Map.of(GRADE_ID, new ReferenceLookupItemDto(GRADE_ID, "Senior", true)));
 
             assertThatThrownBy(() -> positionRequirementService.current(POSITION_ID, GRADE_ID))
                     .isInstanceOf(PositionRequirementNotFoundException.class)
-                    .hasMessageContaining(POSITION_ID.toString())
-                    .hasMessageContaining(GRADE_ID.toString());
+                    .hasMessage("Опубликованные требования для должности «Руководитель разработки» и грейда «Senior» не найдены")
+                    .hasMessageNotContaining(POSITION_ID.toString())
+                    .hasMessageNotContaining(GRADE_ID.toString());
 
             verifyNoInteractions(requirementMapper);
         }

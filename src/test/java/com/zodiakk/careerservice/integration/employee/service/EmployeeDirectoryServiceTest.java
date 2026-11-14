@@ -122,7 +122,7 @@ class EmployeeDirectoryServiceTest {
 
             assertThatThrownBy(() -> service.requireEmployee(EMPLOYEE_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Сотрудник с идентификатором " + EMPLOYEE_ID + " не найден");
+                    .hasMessage("Сотрудник не найден");
         }
     }
 
@@ -213,13 +213,13 @@ class EmployeeDirectoryServiceTest {
 
             assertThatThrownBy(() -> service.requirePosition(POSITION_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Должность с идентификатором " + POSITION_ID + " не найдена");
+                    .hasMessage("Должность не найдена");
             assertThatThrownBy(() -> service.requireGrade(GRADE_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Грейд с идентификатором " + GRADE_ID + " не найден");
+                    .hasMessage("Грейд не найден");
             assertThatThrownBy(() -> service.requireSkill(SKILL_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Навык с идентификатором " + SKILL_ID + " не найден");
+                    .hasMessage("Навык не найден");
         }
     }
 
@@ -243,7 +243,7 @@ class EmployeeDirectoryServiceTest {
 
             assertThatThrownBy(() -> service.findByUserId(USER_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Сотрудник с идентификатором " + USER_ID + " не найден");
+                    .hasMessage("Сотрудник не найден");
         }
 
         @Test
@@ -286,7 +286,7 @@ class EmployeeDirectoryServiceTest {
 
             assertThatThrownBy(() -> service.getAccessScope(EMPLOYEE_ID, ACTOR_ID))
                     .isInstanceOf(ReferenceDataException.class)
-                    .hasMessage("Сотрудник с идентификатором " + EMPLOYEE_ID + " не найден");
+                    .hasMessage("Сотрудник не найден");
         }
 
         @Test

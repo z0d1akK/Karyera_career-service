@@ -628,7 +628,7 @@ class CareerGoalServiceTest {
 
             assertThatThrownBy(() -> careerGoalService.activate(GOAL_ID, transition(null)))
                     .isInstanceOf(ActiveCareerGoalExistsException.class)
-                    .hasMessageContaining(EMPLOYEE_ID.toString());
+                    .hasMessage("У этого сотрудника уже есть активная карьерная цель");
 
             assertThat(goal.getStatus()).isEqualTo(CareerGoalStatus.PROPOSED);
             verify(goalRepository, never()).saveAndFlush(any());

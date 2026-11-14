@@ -79,6 +79,13 @@ public class DevelopmentPlanController {
                 .body(developmentPlanService.create(request));
     }
 
+    @PostMapping("/development-plans/from-assessment/{assessmentId}")
+    @Operation(summary = "Create a draft development plan from an assessment recommendation")
+    public ResponseEntity<DevelopmentPlanResponseDto> fromAssessment(@PathVariable UUID assessmentId) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(developmentPlanService.fromAssessment(assessmentId));
+    }
+
     @GetMapping("/development-plans/{id}")
     @Operation(summary = "Get a development plan")
     @ApiResponse(responseCode = "200", description = "Development plan found",

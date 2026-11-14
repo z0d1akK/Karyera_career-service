@@ -7,6 +7,6 @@ import java.util.UUID;
 public class ActiveCareerGoalExistsException extends ConflictException {
 
     public ActiveCareerGoalExistsException(UUID employeeId) {
-        super("У сотрудника " + employeeId + " уже есть активная карьерная цель");
+        super("У этого сотрудника уже есть активная карьерная цель");
     }
 }

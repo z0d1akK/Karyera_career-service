@@ -40,6 +40,9 @@ class AnalyticsEventConsumerTest {
     @Mock
     private ProcessedEventRepository processedEventRepository;
 
+    @Mock
+    private com.zodiakk.careerservice.talent.repository.TalentReserveRepository talentReserveRepository;
+
     @InjectMocks
     private AnalyticsEventConsumer consumer;
 
