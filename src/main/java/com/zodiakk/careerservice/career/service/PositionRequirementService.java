@@ -75,7 +75,7 @@ public class PositionRequirementService {
 
     @Transactional
     public PositionRequirementResponseDto create(PositionRequirementUpsertRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         employeeDirectory.requirePosition(dto.getPositionId());
         employeeDirectory.requireGrade(dto.getGradeId());
@@ -114,7 +114,7 @@ public class PositionRequirementService {
 
     @Transactional
     public PositionRequirementResponseDto update(UUID requirementId, PositionRequirementUpsertRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         PositionRequirement requirement = findRequirementForUpdate(requirementId);
 
@@ -143,7 +143,7 @@ public class PositionRequirementService {
 
     @Transactional
     public PositionRequirementResponseDto publish(UUID requirementId) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         PositionRequirement requirement = findRequirementForUpdate(requirementId);
 

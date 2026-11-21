@@ -11,8 +11,6 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.TimeUnit;
-
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -37,14 +35,14 @@ public class OutboxPublisher {
     }
 
     private void publish(OutboxEvent event) {
+        if (properties.sendTimeoutSeconds() < 0) {
+            throw new IllegalStateException("app.outbox.send-timeout-seconds");
+        }
         try {
             kafkaTemplate.send(
                     careerEventsTopic,
                     event.getAggregateId().toString(),
                     event.getPayload()
-            ).orTimeout(
-                    properties.sendTimeoutSeconds(),
-                    TimeUnit.SECONDS
             ).whenComplete((result, ex) -> complete(event, ex));
         } catch (RuntimeException ex) {
             complete(event, ex);

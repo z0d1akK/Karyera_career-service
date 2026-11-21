@@ -386,7 +386,7 @@ class TalentReserveServiceTest {
     class Activate {
 
         @Test
-        @DisplayName("activates a draft, including when the transition request is omitted")
+        @DisplayName("activates a draft when the expected version matches")
         void shouldActivateDraft() {
             TalentReserve reserve = reserve(TalentReserveStatus.DRAFT);
             when(reserveRepository.findByIdForUpdate(RESERVE_ID)).thenReturn(Optional.of(reserve));
@@ -394,7 +394,7 @@ class TalentReserveServiceTest {
             stubReserveMapper();
             when(candidateRepository.findAllByReserveId(RESERVE_ID)).thenReturn(List.of());
 
-            assertThat(service.activate(RESERVE_ID, null).getStatus()).isEqualTo(TalentReserveStatus.ACTIVE);
+            assertThat(service.activate(RESERVE_ID, transition(VERSION)).getStatus()).isEqualTo(TalentReserveStatus.ACTIVE);
         }
 
         @ParameterizedTest
@@ -434,7 +434,7 @@ class TalentReserveServiceTest {
             stubReserveMapper();
             when(candidateRepository.findAllByReserveId(RESERVE_ID)).thenReturn(List.of());
 
-            assertThat(service.close(RESERVE_ID, transition(null)).getStatus())
+            assertThat(service.close(RESERVE_ID, transition(VERSION)).getStatus())
                     .isEqualTo(TalentReserveStatus.CLOSED);
         }
 
@@ -955,7 +955,9 @@ class TalentReserveServiceTest {
                     List.of(result),
                     null
             );
-            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
+            TalentReserve reserve = reserve(TalentReserveStatus.ACTIVE);
+            reserve.setLastScreeningJobId(JOB_ID);
+            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve));
             when(analyticsIntegrationService.getScreening(JOB_ID)).thenReturn(screening);
 
             TalentScreeningResponseDto response = service.getScreening(RESERVE_ID, JOB_ID);
@@ -979,7 +981,9 @@ class TalentReserveServiceTest {
         @Test
         @DisplayName("returns the requested job id and an empty result list when analytics returns no body")
         void shouldTolerateNullScreening() {
-            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
+            TalentReserve reserve = reserve(TalentReserveStatus.ACTIVE);
+            reserve.setLastScreeningJobId(JOB_ID);
+            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve));
             when(analyticsIntegrationService.getScreening(JOB_ID)).thenReturn(null);
 
             TalentScreeningResponseDto response = service.getScreening(RESERVE_ID, JOB_ID);

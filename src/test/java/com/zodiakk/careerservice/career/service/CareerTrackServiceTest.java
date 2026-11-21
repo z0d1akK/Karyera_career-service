@@ -1300,37 +1300,29 @@ class CareerTrackServiceTest {
         }
 
         @Test
-        @DisplayName("publishes when the request omits the expected version")
+        @DisplayName("rejects publication when the request is omitted")
         void shouldPublishWhenRequestIsMissing() {
-            CareerTrack track = track(CareerTrackStatus.DRAFT);
-            arrangePublish(
-                    track,
-                    List.of(node(NODE_ID, TRACK_ID, 0)),
-                    List.of(),
-                    Optional.empty(),
-                    Optional.empty()
-            );
+            when(trackRepository.findByIdForUpdate(TRACK_ID))
+                    .thenReturn(Optional.of(track(CareerTrackStatus.DRAFT)));
 
-            careerTrackService.publish(TRACK_ID, null);
+            assertThatThrownBy(() -> careerTrackService.publish(TRACK_ID, null))
+                    .isInstanceOf(OptimisticLockingFailureException.class);
 
-            assertThat(track.getStatus()).isEqualTo(CareerTrackStatus.PUBLISHED);
+            verify(nodeRepository, never()).findAllByTrackIdOrderByDisplayOrderAsc(any());
         }
 
         @Test
-        @DisplayName("publishes when the expected version is null")
-        void shouldPublishWhenExpectedVersionIsNull() {
-            CareerTrack track = track(CareerTrackStatus.DRAFT);
-            arrangePublish(
-                    track,
-                    List.of(node(NODE_ID, TRACK_ID, 0)),
-                    List.of(),
-                    Optional.empty(),
-                    Optional.empty()
-            );
+        @DisplayName("rejects publication when the expected version is null")
+        void shouldRejectPublicationWhenExpectedVersionIsNull() {
+            when(trackRepository.findByIdForUpdate(TRACK_ID))
+                    .thenReturn(Optional.of(track(CareerTrackStatus.DRAFT)));
 
-            careerTrackService.publish(TRACK_ID, CareerTrackPublicationRequestDto.builder().build());
+            assertThatThrownBy(() -> careerTrackService.publish(
+                    TRACK_ID,
+                    CareerTrackPublicationRequestDto.builder().build()
+            )).isInstanceOf(OptimisticLockingFailureException.class);
 
-            assertThat(track.getStatus()).isEqualTo(CareerTrackStatus.PUBLISHED);
+            verify(nodeRepository, never()).findAllByTrackIdOrderByDisplayOrderAsc(any());
         }
 
         @Test
@@ -1416,7 +1408,7 @@ class CareerTrackServiceTest {
             stubSaveAndFlush();
             stubEmptyGraph();
 
-            careerTrackService.archive(TRACK_ID, null);
+            careerTrackService.archive(TRACK_ID, publication(VERSION));
 
             assertThat(track.getStatus()).isEqualTo(CareerTrackStatus.ARCHIVED);
             verify(revisionRepository, never()).saveAndFlush(any());
@@ -2036,7 +2028,7 @@ class CareerTrackServiceTest {
 
     private void denyHr() {
         doThrow(new AccessDeniedException("Недостаточно прав для управления карьерными справочниками"))
-                .when(accessService).requireHrOrAdmin();
+                .when(accessService).requireHrOnly();
     }
 
     private void denyEmployee(UUID employeeId) {

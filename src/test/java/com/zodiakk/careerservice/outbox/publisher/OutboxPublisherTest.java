@@ -29,7 +29,6 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -197,19 +196,18 @@ class OutboxPublisherTest {
         }
 
         @Test
-        @DisplayName("marks the event failed when the send times out")
-        void shouldMarkFailedWhenSendTimesOut() {
+        @DisplayName("leaves an in-flight send claimed when the broker has not answered")
+        void shouldLeaveInFlightSendClaimed() {
             OutboxEvent event = event(1);
             CompletableFuture<SendResult<String, String>> neverCompletes = new CompletableFuture<>();
 
             when(properties.sendTimeoutSeconds()).thenReturn(0L);
             when(claimService.claimBatch()).thenReturn(List.of(event));
             when(kafkaTemplate.send(TOPIC, AGGREGATE_ID.toString(), PAYLOAD)).thenReturn(neverCompletes);
-            when(claimService.markFailed(EVENT_ID, 1)).thenReturn(true);
 
             publisher.publishPendingEvents();
 
-            verify(claimService, timeout(5_000)).markFailed(EVENT_ID, 1);
+            verify(claimService, never()).markFailed(any(), anyInt());
             verify(claimService, never()).markPublished(any(), anyInt());
         }
 

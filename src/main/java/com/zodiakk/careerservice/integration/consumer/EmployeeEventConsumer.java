@@ -36,7 +36,8 @@ public class EmployeeEventConsumer {
         }
 
         if (!KafkaEventConstants.EMPLOYEE_SKILL_UPDATED.equals(envelope.eventType())
-                && !KafkaEventConstants.EMPLOYEE_POSITION_CHANGED.equals(envelope.eventType())) {
+                && !KafkaEventConstants.EMPLOYEE_POSITION_CHANGED.equals(envelope.eventType())
+                && !KafkaEventConstants.EMPLOYEE_PROFILE_UPDATED.equals(envelope.eventType())) {
             throw new IllegalArgumentException(
                     "Unsupported employee event type: " + envelope.eventType()
             );
@@ -48,9 +49,10 @@ public class EmployeeEventConsumer {
         }
 
         /*
-         * Career Service stores no copy of employee skills or positions: they are always read from
-         * Employee Service on demand. The event is consumed to keep the shared contract and the
-         * processed_events bookkeeping in place, so that later projections can be added safely.
+         * Career Service stores no copy of employee skills, positions or profile fields: they are
+         * always read from Employee Service on demand. EmployeeProfileUpdated, like the other
+         * employee events, is recorded only in processed_events so a repeated delivery is ignored.
+         * Goals are not rewritten from this event.
          */
         log.info(
                 "Processed employee event: eventId={}, type={}, aggregateId={}",

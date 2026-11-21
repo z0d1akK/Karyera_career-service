@@ -88,17 +88,18 @@ class TalentReserveControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(hr(get("/api/v1/career/talent-reserves/{id}", reserveId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(hr(patch("/api/v1/career/talent-reserves/{id}", reserveId))
+        JsonNode updated = read(mockMvc.perform(hr(patch("/api/v1/career/talent-reserves/{id}", reserveId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(TalentReserveUpdateRequestDto.builder()
                                 .name("Leadership reserve 2026")
                                 .description("Updated reserve")
                                 .build())))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
         mockMvc.perform(hr(post("/api/v1/career/talent-reserves/{id}/activate", reserveId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(TalentReserveTransitionRequestDto.builder()
+                                .expectedVersion(version(updated))
                                 .comment("Open the reserve")
                                 .build())))
                 .andExpect(status().isOk());
@@ -154,9 +155,13 @@ class TalentReserveControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(hr(get("/api/v1/career/talent-reserves/{id}/analysis", reserveId)))
                 .andExpect(status().isOk());
 
+        JsonNode current = read(mockMvc.perform(hr(get("/api/v1/career/talent-reserves/{id}", reserveId)))
+                .andExpect(status().isOk()));
+
         mockMvc.perform(hr(post("/api/v1/career/talent-reserves/{id}/close", reserveId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(TalentReserveTransitionRequestDto.builder()
+                                .expectedVersion(version(current))
                                 .comment("Close the reserve")
                                 .build())))
                 .andExpect(status().isOk());

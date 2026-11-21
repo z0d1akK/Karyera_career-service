@@ -611,7 +611,7 @@ class CareerGoalServiceTest {
             when(goalRepository.saveAndFlush(goal)).thenReturn(goal);
             stubNamedResponse();
 
-            careerGoalService.activate(GOAL_ID, null);
+            careerGoalService.activate(GOAL_ID, transition(VERSION));
 
             assertThat(goal.getStatus()).isEqualTo(CareerGoalStatus.ACTIVE);
         }
@@ -626,7 +626,7 @@ class CareerGoalServiceTest {
             when(goalRepository.findFirstByEmployeeIdAndStatus(EMPLOYEE_ID, CareerGoalStatus.ACTIVE))
                     .thenReturn(Optional.of(other));
 
-            assertThatThrownBy(() -> careerGoalService.activate(GOAL_ID, transition(null)))
+            assertThatThrownBy(() -> careerGoalService.activate(GOAL_ID, transition(VERSION)))
                     .isInstanceOf(ActiveCareerGoalExistsException.class)
                     .hasMessage("У этого сотрудника уже есть активная карьерная цель");
 
@@ -642,7 +642,7 @@ class CareerGoalServiceTest {
             EmployeeCareerGoal goal = goal(status);
             when(goalRepository.findByIdForUpdate(GOAL_ID)).thenReturn(Optional.of(goal));
 
-            assertThatThrownBy(() -> careerGoalService.activate(GOAL_ID, transition(null)))
+            assertThatThrownBy(() -> careerGoalService.activate(GOAL_ID, transition(VERSION)))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessageContaining(status.name())
                     .hasMessageContaining(CareerGoalStatus.ACTIVE.name());
@@ -702,7 +702,7 @@ class CareerGoalServiceTest {
             when(goalRepository.saveAndFlush(goal)).thenReturn(goal);
             stubNamedResponse();
 
-            EmployeeCareerGoalResponseDto result = careerGoalService.achieve(GOAL_ID, transition(null));
+            EmployeeCareerGoalResponseDto result = careerGoalService.achieve(GOAL_ID, transition(VERSION));
 
             assertThat(goal.getStatus()).isEqualTo(CareerGoalStatus.ACHIEVED);
             assertThat(result.getStatus()).isEqualTo(CareerGoalStatus.ACHIEVED);
@@ -717,7 +717,7 @@ class CareerGoalServiceTest {
         void shouldRejectIllegalSource(CareerGoalStatus status) {
             when(goalRepository.findByIdForUpdate(GOAL_ID)).thenReturn(Optional.of(goal(status)));
 
-            assertThatThrownBy(() -> careerGoalService.achieve(GOAL_ID, null))
+            assertThatThrownBy(() -> careerGoalService.achieve(GOAL_ID, transition(VERSION)))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessageContaining(status.name())
                     .hasMessageContaining(CareerGoalStatus.ACHIEVED.name());
@@ -753,7 +753,7 @@ class CareerGoalServiceTest {
         void shouldRejectTerminalGoal(CareerGoalStatus status) {
             when(goalRepository.findByIdForUpdate(GOAL_ID)).thenReturn(Optional.of(goal(status)));
 
-            assertThatThrownBy(() -> careerGoalService.cancel(GOAL_ID, transition(null)))
+            assertThatThrownBy(() -> careerGoalService.cancel(GOAL_ID, transition(VERSION)))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessageContaining(status.name())
                     .hasMessageContaining(CareerGoalStatus.CANCELLED.name());

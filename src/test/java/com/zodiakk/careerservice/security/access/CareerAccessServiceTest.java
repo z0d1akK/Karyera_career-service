@@ -112,11 +112,11 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false for ADMIN")
-        void shouldBeFalseForAdmin() {
+        @DisplayName("is true for ADMIN")
+        void shouldBeTrueForAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThat(careerAccessService.isHrOrAdmin()).isFalse();
+            assertThat(careerAccessService.isHrOrAdmin()).isTrue();
         }
 
         @Test
@@ -165,11 +165,11 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("is false for ADMIN")
-        void shouldBeFalseForAdmin() {
+        @DisplayName("is true for ADMIN")
+        void shouldBeTrueForAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThat(careerAccessService.isManagerOrAbove()).isFalse();
+            assertThat(careerAccessService.isManagerOrAbove()).isTrue();
         }
 
         @Test
@@ -204,13 +204,13 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("denies ADMIN")
-        void shouldDenyAdmin() {
+        @DisplayName("allows ADMIN")
+        void shouldAllowAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThatThrownBy(() -> careerAccessService.requireHrOrAdmin())
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Недостаточно прав для управления карьерными справочниками");
+            careerAccessService.requireHrOrAdmin();
+
+            verifyNoInteractions(employeeDirectory);
         }
 
         @Test
@@ -220,7 +220,7 @@ class CareerAccessServiceTest {
 
             assertThatThrownBy(() -> careerAccessService.requireHrOrAdmin())
                     .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Недостаточно прав для управления карьерными справочниками");
+                    .hasMessage("Недостаточно прав для кадрового резерва");
         }
 
         @Test
@@ -230,7 +230,7 @@ class CareerAccessServiceTest {
 
             assertThatThrownBy(() -> careerAccessService.requireHrOrAdmin())
                     .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Недостаточно прав для управления карьерными справочниками");
+                    .hasMessage("Недостаточно прав для кадрового резерва");
         }
 
         @Test
@@ -263,12 +263,11 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("denies ADMIN")
-        void shouldDenyAdmin() {
+        @DisplayName("allows ADMIN")
+        void shouldAllowAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
 
-            assertThatThrownBy(() -> careerAccessService.requireManagerOrAbove())
-                    .isInstanceOf(AccessDeniedException.class);
+            careerAccessService.requireManagerOrAbove();
         }
 
         @Test
@@ -297,15 +296,13 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("denies ADMIN")
-        void shouldDenyAdmin() {
+        @DisplayName("allows ADMIN")
+        void shouldAllowAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
-            when(employeeDirectory.findByUserId(CURRENT_USER_ID)).thenReturn(actor());
-            when(employeeDirectory.getAccessScope(EMPLOYEE_ID, ACTOR_EMPLOYEE_ID))
-                    .thenReturn(scope(false, false));
 
-            assertThatThrownBy(() -> careerAccessService.requireSelfOrManager(EMPLOYEE_ID))
-                    .isInstanceOf(AccessDeniedException.class);
+            careerAccessService.requireSelfOrManager(EMPLOYEE_ID);
+
+            verifyNoInteractions(employeeDirectory);
         }
 
         @Test
@@ -435,15 +432,13 @@ class CareerAccessServiceTest {
         }
 
         @Test
-        @DisplayName("denies ADMIN")
-        void shouldDenyAdmin() {
+        @DisplayName("allows ADMIN")
+        void shouldAllowAdmin() {
             authenticate(SecurityConstants.ADMIN_AUTHORITY);
-            when(employeeDirectory.findByUserId(CURRENT_USER_ID)).thenReturn(actor());
-            when(employeeDirectory.getAccessScope(EMPLOYEE_ID, ACTOR_EMPLOYEE_ID))
-                    .thenReturn(scope(false, false));
 
-            assertThatThrownBy(() -> careerAccessService.requireManagerOrHr(EMPLOYEE_ID))
-                    .isInstanceOf(AccessDeniedException.class);
+            careerAccessService.requireManagerOrHr(EMPLOYEE_ID);
+
+            verifyNoInteractions(employeeDirectory);
         }
 
         @Test

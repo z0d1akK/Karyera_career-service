@@ -219,7 +219,7 @@ class DevelopmentPlanServiceTest {
         @DisplayName("denies access before checking the employee")
         void shouldDenyAccess() {
             doThrow(new AccessDeniedException("Нет доступа к данным выбранного сотрудника"))
-                    .when(accessService).requireSelfOrManager(EMPLOYEE_ID);
+                    .when(accessService).requireManagerOrHr(EMPLOYEE_ID);
 
             assertThatThrownBy(() -> service.create(createRequest(null)))
                     .isInstanceOf(AccessDeniedException.class);
@@ -805,6 +805,7 @@ class DevelopmentPlanServiceTest {
             DevelopmentActivity activity = activity(DevelopmentActivityStatus.IN_PROGRESS);
             when(activityRepository.findByIdForUpdate(ACTIVITY_ID)).thenReturn(Optional.of(activity));
             when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));
+            when(accessService.isManagerOrHr(EMPLOYEE_ID)).thenReturn(true);
             when(employeeDirectory.requireSkill(SKILL_ID))
                     .thenReturn(new ReferenceLookupItemDto(SKILL_ID, "Java", true));
             doAnswer(invocation -> {
@@ -833,6 +834,7 @@ class DevelopmentPlanServiceTest {
         void shouldRejectFinishedActivity(DevelopmentActivityStatus status) {
             when(activityRepository.findByIdForUpdate(ACTIVITY_ID)).thenReturn(Optional.of(activity(status)));
             when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));
+            when(accessService.isManagerOrHr(EMPLOYEE_ID)).thenReturn(true);
 
             assertThatThrownBy(() -> service.updateActivity(
                     ACTIVITY_ID,
@@ -856,6 +858,22 @@ class DevelopmentPlanServiceTest {
                     .hasMessage("Мероприятие плана развития с идентификатором " + ACTIVITY_ID + " не найдено");
 
             verify(planRepository, never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("rejects an employee edit while the plan is active")
+        void shouldRejectEmployeeEditOnActivePlan() {
+            when(activityRepository.findByIdForUpdate(ACTIVITY_ID))
+                    .thenReturn(Optional.of(activity(DevelopmentActivityStatus.IN_PROGRESS)));
+            when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));
+            when(accessService.isManagerOrHr(EMPLOYEE_ID)).thenReturn(false);
+
+            assertThatThrownBy(() -> service.updateActivity(
+                    ACTIVITY_ID,
+                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").build()
+            ))
+                    .isInstanceOf(InvalidStateTransitionException.class)
+                    .hasMessage("В активном плане сотрудник сдаёт мероприятие и добавляет подтверждения, но не меняет его");
         }
     }
 
@@ -979,8 +997,8 @@ class DevelopmentPlanServiceTest {
         }
 
         @ParameterizedTest
-        @EnumSource(value = DevelopmentActivityStatus.class, names = {"REJECTED", "COMPLETED", "CANCELLED"})
-        @DisplayName("rejects verification unless the activity is open for review")
+        @EnumSource(value = DevelopmentActivityStatus.class, names = {"PLANNED", "IN_PROGRESS", "REJECTED", "COMPLETED", "CANCELLED"})
+        @DisplayName("rejects verification unless the activity was submitted")
         void shouldRejectVerification(DevelopmentActivityStatus status) {
             when(activityRepository.findByIdForUpdate(ACTIVITY_ID)).thenReturn(Optional.of(activity(status)));
             when(planRepository.findById(PLAN_ID)).thenReturn(Optional.of(plan(DevelopmentPlanStatus.ACTIVE)));

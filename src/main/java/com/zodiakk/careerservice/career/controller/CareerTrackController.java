@@ -27,6 +27,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -51,6 +52,7 @@ public class CareerTrackController {
     }
 
     @PostMapping("/tracks")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Create a career track draft")
     @ApiResponse(responseCode = "201", description = "Career track draft created",
             content = @Content(schema = @Schema(implementation = CareerTrackResponseDto.class)))
@@ -77,6 +79,7 @@ public class CareerTrackController {
     }
 
     @PatchMapping("/tracks/{id}")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Update a career track draft")
     @ApiResponse(responseCode = "200", description = "Career track updated",
             content = @Content(schema = @Schema(implementation = CareerTrackResponseDto.class)))
@@ -92,6 +95,7 @@ public class CareerTrackController {
     }
 
     @PostMapping("/tracks/{id}/nodes")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Add a node to a career track draft")
     @ApiResponse(responseCode = "201", description = "Node added",
             content = @Content(schema = @Schema(implementation = CareerTrackNodeResponseDto.class)))
@@ -108,6 +112,7 @@ public class CareerTrackController {
     }
 
     @PatchMapping("/nodes/{id}")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Update a career track node")
     @ApiResponse(responseCode = "200", description = "Node updated",
             content = @Content(schema = @Schema(implementation = CareerTrackNodeResponseDto.class)))
@@ -121,6 +126,7 @@ public class CareerTrackController {
     }
 
     @DeleteMapping("/nodes/{id}")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Delete a career track node from the draft")
     @ApiResponse(responseCode = "204", description = "Node deleted")
     @ApiResponse(responseCode = "404", description = "Node not found",
@@ -133,6 +139,7 @@ public class CareerTrackController {
     }
 
     @PostMapping("/tracks/{id}/transitions")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Add a transition to a career track draft")
     @ApiResponse(responseCode = "201", description = "Transition added",
             content = @Content(schema = @Schema(implementation = CareerTransitionResponseDto.class)))
@@ -147,6 +154,7 @@ public class CareerTrackController {
     }
 
     @DeleteMapping("/transitions/{id}")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Delete a career track transition")
     @ApiResponse(responseCode = "204", description = "Transition deleted")
     @ApiResponse(responseCode = "404", description = "Transition not found",
@@ -159,6 +167,7 @@ public class CareerTrackController {
     }
 
     @PostMapping("/tracks/{id}/publish")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Publish a career track")
     @ApiResponse(responseCode = "200", description = "Career track published",
             content = @Content(schema = @Schema(implementation = CareerTrackResponseDto.class)))
@@ -172,6 +181,7 @@ public class CareerTrackController {
     }
 
     @PostMapping("/tracks/{id}/archive")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Archive a career track")
     @ApiResponse(responseCode = "200", description = "Career track archived",
             content = @Content(schema = @Schema(implementation = CareerTrackResponseDto.class)))

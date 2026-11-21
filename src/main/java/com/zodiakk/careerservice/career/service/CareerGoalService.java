@@ -193,7 +193,7 @@ public class CareerGoalService {
 
         Long expectedVersion = dto == null ? null : dto.getExpectedVersion();
 
-        if (expectedVersion != null && !expectedVersion.equals(goal.getVersion())) {
+        if (expectedVersion == null || !expectedVersion.equals(goal.getVersion())) {
             throw new org.springframework.dao.OptimisticLockingFailureException(
                     "Ожидаемая версия карьерной цели не совпадает с текущей"
             );

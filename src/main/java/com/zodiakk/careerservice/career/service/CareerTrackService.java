@@ -105,7 +105,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackResponseDto create(CareerTrackCreateRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         if (trackRepository.existsByCodeIgnoreCase(dto.getCode())) {
             throw DuplicateResourceException.careerTrackCode(dto.getCode());
@@ -131,7 +131,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackResponseDto update(UUID trackId, CareerTrackUpdateRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrack track = findTrackForUpdate(trackId);
         assertDraft(track);
@@ -153,7 +153,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackNodeResponseDto addNode(UUID trackId, CareerTrackNodeCreateRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrack track = findTrackForUpdate(trackId);
         assertDraft(track);
@@ -184,7 +184,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackNodeResponseDto updateNode(UUID nodeId, CareerTrackNodeUpdateRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrackNode node = findNode(nodeId);
         CareerTrack track = findTrackForUpdate(node.getTrackId());
@@ -218,7 +218,7 @@ public class CareerTrackService {
 
     @Transactional
     public void deleteNode(UUID nodeId) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrackNode node = findNode(nodeId);
         CareerTrack track = findTrackForUpdate(node.getTrackId());
@@ -234,7 +234,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTransitionResponseDto addTransition(UUID trackId, CareerTransitionCreateRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrack track = findTrackForUpdate(trackId);
         assertDraft(track);
@@ -270,7 +270,7 @@ public class CareerTrackService {
 
     @Transactional
     public void deleteTransition(UUID transitionId) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTransition transition = transitionRepository.findById(transitionId)
                 .orElseThrow(() -> CareerTrackStructureNotFoundException.transition(transitionId));
@@ -284,7 +284,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackResponseDto publish(UUID trackId, CareerTrackPublicationRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrack track = findTrackForUpdate(trackId);
 
@@ -357,7 +357,7 @@ public class CareerTrackService {
 
     @Transactional
     public CareerTrackResponseDto archive(UUID trackId, CareerTrackPublicationRequestDto dto) {
-        accessService.requireHrOrAdmin();
+        accessService.requireHrOnly();
 
         CareerTrack track = findTrackForUpdate(trackId);
 
@@ -608,7 +608,7 @@ public class CareerTrackService {
     }
 
     private void validateVersion(Long expectedVersion, Long actualVersion) {
-        if (expectedVersion != null && !expectedVersion.equals(actualVersion)) {
+        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
             throw new org.springframework.dao.OptimisticLockingFailureException(
                     "Ожидаемая версия карьерного трека не совпадает с текущей"
             );

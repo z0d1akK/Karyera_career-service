@@ -6,6 +6,7 @@ import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.enums.ReserveCandidateStatus;
 import com.zodiakk.careerservice.common.enums.ReserveDecisionType;
 import com.zodiakk.careerservice.common.enums.TalentReserveStatus;
+import com.zodiakk.careerservice.common.exception.ErrorMessages;
 import com.zodiakk.careerservice.common.exception.domain.DuplicateResourceException;
 import com.zodiakk.careerservice.common.exception.domain.InvalidStateTransitionException;
 import com.zodiakk.careerservice.common.exception.domain.TalentReserveNotFoundException;
@@ -177,7 +178,7 @@ public class TalentReserveService {
 
         TalentReserve reserve = findReserveForUpdate(reserveId);
 
-        checkVersion(reserve.getVersion(), dto == null ? null : dto.getExpectedVersion());
+        requireVersion(reserve.getVersion(), dto == null ? null : dto.getExpectedVersion());
 
         if (reserve.getStatus() != TalentReserveStatus.DRAFT) {
             throw new InvalidStateTransitionException(
@@ -198,7 +199,7 @@ public class TalentReserveService {
 
         TalentReserve reserve = findReserveForUpdate(reserveId);
 
-        checkVersion(reserve.getVersion(), dto == null ? null : dto.getExpectedVersion());
+        requireVersion(reserve.getVersion(), dto == null ? null : dto.getExpectedVersion());
 
         if (reserve.getStatus() != TalentReserveStatus.ACTIVE) {
             throw new InvalidStateTransitionException(
@@ -393,6 +394,14 @@ public class TalentReserveService {
 
     @Transactional
     public TalentScreeningStartResponseDto startScreening(UUID reserveId) {
+        return startScreening(reserveId, null);
+    }
+
+    @Transactional
+    public TalentScreeningStartResponseDto startScreening(
+            UUID reserveId,
+            ScreeningStartRequestDto.CandidateSelection selection
+    ) {
         accessService.requireHrOrAdmin();
 
         TalentReserve reserve = findReserve(reserveId);
@@ -403,20 +412,15 @@ public class TalentReserveService {
                 .current(reserve.getTargetPositionId(), reserve.getTargetGradeId())
                 .getId();
 
+        ScreeningStartRequestDto.CandidateSelection resolved = resolveSelection(reserve, selection);
+
         ScreeningStartResponseDto response = analyticsIntegrationService.startScreening(
                 new ScreeningStartRequestDto(
                         reserveId,
                         reserve.getTargetPositionId(),
                         reserve.getTargetGradeId(),
                         requirementId,
-                        new ScreeningStartRequestDto.CandidateSelection(
-                                "FILTER",
-                                null,
-                                true,
-                                null,
-                                null,
-                                null
-                        )
+                        resolved
                 )
         );
 
@@ -435,7 +439,11 @@ public class TalentReserveService {
     public TalentScreeningResponseDto getScreening(UUID reserveId, UUID jobId) {
         accessService.requireManagerOrAbove();
 
-        findReserve(reserveId);
+        TalentReserve reserve = findReserve(reserveId);
+
+        if (jobId == null || !jobId.equals(reserve.getLastScreeningJobId())) {
+            throw new org.springframework.security.access.AccessDeniedException(ErrorMessages.ACCESS_DENIED);
+        }
 
         TalentScreeningDto screening = analyticsIntegrationService.getScreening(jobId);
 
@@ -456,6 +464,23 @@ public class TalentReserveService {
                 .results(screening == null ? List.of() : screening.results())
                 .explanationText(screening == null ? null : screening.explanationText())
                 .build();
+    }
+
+    @Transactional
+    public int includeScreeningCandidates(UUID reserveId, List<UUID> employeeIds) {
+        int included = 0;
+        for (UUID employeeId : new LinkedHashSet<>(employeeIds)) {
+            if (candidateRepository.existsByReserveIdAndEmployeeIdAndStatusIn(
+                    reserveId,
+                    employeeId,
+                    ACTIVE_CANDIDATE_STATUSES
+            )) {
+                continue;
+            }
+            nominate(reserveId, ReserveCandidateNominationRequestDto.builder().employeeId(employeeId).build());
+            included++;
+        }
+        return included;
     }
 
     public TalentReserveAnalysisDto analysis(UUID reserveId) {
@@ -621,6 +646,14 @@ public class TalentReserveService {
         }
     }
 
+    private void requireVersion(Long actualVersion, Long expectedVersion) {
+        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
+            throw new OptimisticLockingFailureException(
+                    "Ожидаемая версия не совпадает с текущей"
+            );
+        }
+    }
+
     private TalentReserveResponseDto toResponse(TalentReserve reserve) {
         TalentReserveResponseDto response = reserveMapper.toResponseDto(reserve);
         response.setCandidateCount((long) candidateRepository.findAllByReserveId(reserve.getId()).size());
@@ -638,6 +671,31 @@ public class TalentReserveService {
         );
 
         return response;
+    }
+
+    private ScreeningStartRequestDto.CandidateSelection resolveSelection(
+            TalentReserve reserve,
+            ScreeningStartRequestDto.CandidateSelection selection
+    ) {
+        if (selection != null && "EXPLICIT".equalsIgnoreCase(selection.type())) {
+            return selection;
+        }
+        UUID positionId = selection != null && selection.positionId() != null
+                ? selection.positionId()
+                : reserve.getTargetPositionId();
+        UUID gradeId = selection != null && selection.gradeId() != null
+                ? selection.gradeId()
+                : reserve.getTargetGradeId();
+        UUID departmentId = selection == null ? null : selection.departmentId();
+        List<UUID> employeeIds = selection == null ? null : selection.employeeIds();
+        return new ScreeningStartRequestDto.CandidateSelection(
+                "FILTER",
+                employeeIds,
+                true,
+                positionId,
+                gradeId,
+                departmentId
+        );
     }
 
     private TalentReserve findReserve(UUID reserveId) {

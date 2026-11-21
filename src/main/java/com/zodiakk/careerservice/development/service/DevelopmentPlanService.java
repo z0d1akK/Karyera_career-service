@@ -61,8 +61,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -124,7 +126,7 @@ public class DevelopmentPlanService {
 
     @Transactional
     public DevelopmentPlanResponseDto create(DevelopmentPlanCreateRequestDto dto) {
-        accessService.requireSelfOrManager(dto.getEmployeeId());
+        accessService.requireManagerOrHr(dto.getEmployeeId());
 
         EmployeeLookupItemDto employee = employeeDirectory.requireEmployee(dto.getEmployeeId());
 
@@ -248,7 +250,7 @@ public class DevelopmentPlanService {
     @Transactional
     public DevelopmentPlanResponseDto update(UUID planId, DevelopmentPlanUpdateRequestDto dto) {
         DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireSelfOrManager(plan.getEmployeeId());
+        accessService.requireManagerOrHr(plan.getEmployeeId());
 
         assertEditable(plan);
 
@@ -278,14 +280,7 @@ public class DevelopmentPlanService {
 
         checkVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        if (plan.getStatus() != DevelopmentPlanStatus.DRAFT
-                && plan.getStatus() != DevelopmentPlanStatus.CHANGES_REQUESTED) {
-            throw new InvalidStateTransitionException(
-                    "План развития",
-                    plan.getStatus().name(),
-                    DevelopmentPlanStatus.SUBMITTED.name()
-            );
-        }
+        requirePlanTransition(plan, DevelopmentPlanStatus.SUBMITTED);
 
         plan.setStatus(DevelopmentPlanStatus.SUBMITTED);
 
@@ -297,15 +292,9 @@ public class DevelopmentPlanService {
         DevelopmentPlan plan = findPlanForUpdate(planId);
         accessService.requireManagerOrHr(plan.getEmployeeId());
 
-        checkVersion(plan.getVersion(), dto.getExpectedVersion());
+        requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        if (plan.getStatus() != DevelopmentPlanStatus.SUBMITTED) {
-            throw new InvalidStateTransitionException(
-                    "План развития",
-                    plan.getStatus().name(),
-                    DevelopmentPlanStatus.ACTIVE.name()
-            );
-        }
+        requirePlanTransition(plan, DevelopmentPlanStatus.ACTIVE);
 
         if (activityRepository.countByPlanId(planId) == 0) {
             throw new EmptyDevelopmentPlanException(planId);
@@ -345,13 +334,7 @@ public class DevelopmentPlanService {
 
         checkVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        if (plan.getStatus() != DevelopmentPlanStatus.SUBMITTED) {
-            throw new InvalidStateTransitionException(
-                    "План развития",
-                    plan.getStatus().name(),
-                    DevelopmentPlanStatus.CHANGES_REQUESTED.name()
-            );
-        }
+        requirePlanTransition(plan, DevelopmentPlanStatus.CHANGES_REQUESTED);
 
         plan.setStatus(DevelopmentPlanStatus.CHANGES_REQUESTED);
 
@@ -365,15 +348,9 @@ public class DevelopmentPlanService {
         DevelopmentPlan plan = findPlanForUpdate(planId);
         accessService.requireManagerOrHr(plan.getEmployeeId());
 
-        checkVersion(plan.getVersion(), dto.getExpectedVersion());
+        requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
-            throw new InvalidStateTransitionException(
-                    "План развития",
-                    plan.getStatus().name(),
-                    DevelopmentPlanStatus.COMPLETED.name()
-            );
-        }
+        requirePlanTransition(plan, DevelopmentPlanStatus.COMPLETED);
 
         List<DevelopmentActivity> activities = activityRepository.findAllByPlanIdOrderByDueDateAsc(planId);
 
@@ -401,14 +378,7 @@ public class DevelopmentPlanService {
 
         checkVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        if (plan.getStatus() == DevelopmentPlanStatus.COMPLETED
-                || plan.getStatus() == DevelopmentPlanStatus.CANCELLED) {
-            throw new InvalidStateTransitionException(
-                    "План развития",
-                    plan.getStatus().name(),
-                    DevelopmentPlanStatus.CANCELLED.name()
-            );
-        }
+        requirePlanTransition(plan, DevelopmentPlanStatus.CANCELLED);
 
         plan.setStatus(DevelopmentPlanStatus.CANCELLED);
 
@@ -452,6 +422,12 @@ public class DevelopmentPlanService {
 
         assertActivitiesEditable(plan);
 
+        if (plan.getStatus() == DevelopmentPlanStatus.ACTIVE && !accessService.isManagerOrHr(plan.getEmployeeId())) {
+            throw new InvalidStateTransitionException(
+                    "В активном плане сотрудник сдаёт мероприятие и добавляет подтверждения, но не меняет его"
+            );
+        }
+
         if (activity.getStatus() == DevelopmentActivityStatus.COMPLETED
                 || activity.getStatus() == DevelopmentActivityStatus.CANCELLED) {
             throw new InvalidStateTransitionException(
@@ -490,15 +466,7 @@ public class DevelopmentPlanService {
             );
         }
 
-        if (activity.getStatus() != DevelopmentActivityStatus.PLANNED
-                && activity.getStatus() != DevelopmentActivityStatus.IN_PROGRESS
-                && activity.getStatus() != DevelopmentActivityStatus.REJECTED) {
-            throw new InvalidStateTransitionException(
-                    "Мероприятие",
-                    activity.getStatus().name(),
-                    DevelopmentActivityStatus.SUBMITTED.name()
-            );
-        }
+        requireActivityTransition(activity, DevelopmentActivityStatus.SUBMITTED);
 
         activity.setStatus(DevelopmentActivityStatus.SUBMITTED);
 
@@ -516,13 +484,7 @@ public class DevelopmentPlanService {
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 
-        if (!isReviewableActivity(activity)) {
-            throw new InvalidStateTransitionException(
-                    "Мероприятие",
-                    activity.getStatus().name(),
-                    DevelopmentActivityStatus.COMPLETED.name()
-            );
-        }
+        requireActivityTransition(activity, DevelopmentActivityStatus.COMPLETED);
 
         OffsetDateTime now = OffsetDateTime.now();
 
@@ -561,13 +523,7 @@ public class DevelopmentPlanService {
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 
-        if (!isReviewableActivity(activity)) {
-            throw new InvalidStateTransitionException(
-                    "Мероприятие",
-                    activity.getStatus().name(),
-                    DevelopmentActivityStatus.REJECTED.name()
-            );
-        }
+        requireActivityTransition(activity, DevelopmentActivityStatus.REJECTED);
 
         activity.setStatus(DevelopmentActivityStatus.REJECTED);
 
@@ -812,10 +768,38 @@ public class DevelopmentPlanService {
         activityRepository.saveAll(started);
     }
 
-    private boolean isReviewableActivity(DevelopmentActivity activity) {
-        return activity.getStatus() == DevelopmentActivityStatus.PLANNED
-                || activity.getStatus() == DevelopmentActivityStatus.IN_PROGRESS
-                || activity.getStatus() == DevelopmentActivityStatus.SUBMITTED;
+    private static final Map<DevelopmentPlanStatus, Set<DevelopmentPlanStatus>> PLAN_TRANSITIONS = Map.of(
+            DevelopmentPlanStatus.DRAFT, EnumSet.of(DevelopmentPlanStatus.SUBMITTED, DevelopmentPlanStatus.CANCELLED),
+            DevelopmentPlanStatus.CHANGES_REQUESTED, EnumSet.of(DevelopmentPlanStatus.SUBMITTED, DevelopmentPlanStatus.CANCELLED),
+            DevelopmentPlanStatus.SUBMITTED, EnumSet.of(DevelopmentPlanStatus.ACTIVE, DevelopmentPlanStatus.CHANGES_REQUESTED, DevelopmentPlanStatus.CANCELLED),
+            DevelopmentPlanStatus.ACTIVE, EnumSet.of(DevelopmentPlanStatus.COMPLETED, DevelopmentPlanStatus.CANCELLED)
+    );
+
+    private static final Map<DevelopmentActivityStatus, Set<DevelopmentActivityStatus>> ACTIVITY_TRANSITIONS = Map.of(
+            DevelopmentActivityStatus.PLANNED, EnumSet.of(DevelopmentActivityStatus.SUBMITTED),
+            DevelopmentActivityStatus.IN_PROGRESS, EnumSet.of(DevelopmentActivityStatus.SUBMITTED),
+            DevelopmentActivityStatus.REJECTED, EnumSet.of(DevelopmentActivityStatus.SUBMITTED),
+            DevelopmentActivityStatus.SUBMITTED, EnumSet.of(DevelopmentActivityStatus.COMPLETED, DevelopmentActivityStatus.REJECTED)
+    );
+
+    private void requirePlanTransition(DevelopmentPlan plan, DevelopmentPlanStatus target) {
+        if (!PLAN_TRANSITIONS.getOrDefault(plan.getStatus(), Set.of()).contains(target)) {
+            throw new InvalidStateTransitionException(
+                    "План развития",
+                    plan.getStatus().name(),
+                    target.name()
+            );
+        }
+    }
+
+    private void requireActivityTransition(DevelopmentActivity activity, DevelopmentActivityStatus target) {
+        if (!ACTIVITY_TRANSITIONS.getOrDefault(activity.getStatus(), Set.of()).contains(target)) {
+            throw new InvalidStateTransitionException(
+                    "Мероприятие",
+                    activity.getStatus().name(),
+                    target.name()
+            );
+        }
     }
 
     private void assertActivitiesAddable(DevelopmentPlan plan) {
@@ -843,6 +827,14 @@ public class DevelopmentPlanService {
 
     private void checkVersion(Long actualVersion, Long expectedVersion) {
         if (expectedVersion != null && !expectedVersion.equals(actualVersion)) {
+            throw new OptimisticLockingFailureException(
+                    "Ожидаемая версия не совпадает с текущей"
+            );
+        }
+    }
+
+    private void requireVersion(Long actualVersion, Long expectedVersion) {
+        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
             throw new OptimisticLockingFailureException(
                     "Ожидаемая версия не совпадает с текущей"
             );

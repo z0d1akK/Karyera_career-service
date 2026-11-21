@@ -804,7 +804,7 @@ class PositionRequirementServiceTest {
 
     private void denyHr() {
         doThrow(new AccessDeniedException("Недостаточно прав для управления карьерными справочниками"))
-                .when(accessService).requireHrOrAdmin();
+                .when(accessService).requireHrOnly();
     }
 
     private void authenticate() {

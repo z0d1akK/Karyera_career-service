@@ -107,6 +107,7 @@ class InternalCareerControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(post("/api/v1/career/tracks/{id}/publish", trackId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerTrackPublicationRequestDto.builder()
+                                .expectedVersion(created.get("version").asLong())
                                 .comment("Publish")
                                 .build())))
                 .andExpect(status().isOk());

@@ -38,6 +38,8 @@ public final class KafkaEventConstants {
 
     public static final String EMPLOYEE_POSITION_CHANGED = "EmployeePositionChanged";
 
+    public static final String EMPLOYEE_PROFILE_UPDATED = "EmployeeProfileUpdated";
+
     public static final String CAREER_ASSESSMENT_COMPLETED = "CareerAssessmentCompleted";
 
     public static final String TALENT_RESERVE_SCREENING_COMPLETED = "TalentReserveScreeningCompleted";

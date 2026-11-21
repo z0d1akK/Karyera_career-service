@@ -34,13 +34,14 @@ public class CareerAccessService {
     }
 
     public boolean isHrOrAdmin() {
-        return isHr();
+        return isHr() || isAdmin();
     }
 
     public boolean isManagerOrAbove() {
         return SecurityUtils.hasAnyRole(
                 SecurityConstants.MANAGER_AUTHORITY,
-                SecurityConstants.HR_AUTHORITY
+                SecurityConstants.HR_AUTHORITY,
+                SecurityConstants.ADMIN_AUTHORITY
         );
     }
 
@@ -51,7 +52,9 @@ public class CareerAccessService {
     }
 
     public void requireHrOrAdmin() {
-        requireHrOnly();
+        if (!isHrOrAdmin()) {
+            throw new AccessDeniedException("Недостаточно прав для кадрового резерва");
+        }
     }
 
     public void requireManagerOrAbove() {
@@ -61,7 +64,7 @@ public class CareerAccessService {
     }
 
     public void requireSelfOrManager(UUID employeeId) {
-        if (isHr()) {
+        if (isHrOrAdmin()) {
             return;
         }
 
@@ -88,8 +91,16 @@ public class CareerAccessService {
         }
     }
 
+    public boolean isManagerOrHr(UUID employeeId) {
+        if (isHrOrAdmin()) {
+            return true;
+        }
+
+        return isManagerOf(employeeId);
+    }
+
     public void requireManagerOrHr(UUID employeeId) {
-        if (isHr()) {
+        if (isHrOrAdmin()) {
             return;
         }
 

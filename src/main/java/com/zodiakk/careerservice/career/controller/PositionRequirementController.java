@@ -19,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -43,6 +44,7 @@ public class PositionRequirementController {
     }
 
     @PostMapping
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Create a position requirement draft",
             description = "The server assigns the next revision number")
     @ApiResponse(responseCode = "201", description = "Requirement draft created",
@@ -68,6 +70,7 @@ public class PositionRequirementController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Fully update a requirement draft")
     @ApiResponse(responseCode = "200", description = "Requirement updated",
             content = @Content(schema = @Schema(implementation = PositionRequirementResponseDto.class)))
@@ -81,6 +84,7 @@ public class PositionRequirementController {
     }
 
     @PostMapping("/{id}/publish")
+    @PreAuthorize("@careerAccess.isHr()")
     @Operation(summary = "Publish a requirement revision")
     @ApiResponse(responseCode = "200", description = "Requirement published",
             content = @Content(schema = @Schema(implementation = PositionRequirementResponseDto.class)))

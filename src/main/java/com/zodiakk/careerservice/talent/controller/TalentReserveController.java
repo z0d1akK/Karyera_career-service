@@ -4,6 +4,7 @@ import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.dto.response.ApiErrorResponse;
 import com.zodiakk.careerservice.common.dto.response.ValidationErrorResponse;
 import com.zodiakk.careerservice.talent.dto.request.action.ReserveCandidateNominationRequestDto;
+import com.zodiakk.careerservice.talent.dto.request.action.ScreeningIncludeRequestDto;
 import com.zodiakk.careerservice.talent.dto.request.action.TalentReserveTransitionRequestDto;
 import com.zodiakk.careerservice.talent.dto.request.create.TalentReserveCreateRequestDto;
 import com.zodiakk.careerservice.talent.dto.request.filter.ReserveCandidateFilterDto;
@@ -14,6 +15,7 @@ import com.zodiakk.careerservice.talent.dto.response.TalentReserveAnalysisDto;
 import com.zodiakk.careerservice.talent.dto.response.TalentReserveResponseDto;
 import com.zodiakk.careerservice.talent.dto.response.TalentScreeningResponseDto;
 import com.zodiakk.careerservice.talent.dto.response.TalentScreeningStartResponseDto;
+import com.zodiakk.careerservice.integration.analytics.dto.ScreeningStartRequestDto;
 import com.zodiakk.careerservice.talent.service.TalentReserveService;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -27,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -137,7 +140,18 @@ public class TalentReserveController {
                 .body(talentReserveService.nominate(id, request));
     }
 
+    @PostMapping("/{id}/screening-candidates")
+    @Operation(summary = "Nominate selected screening rows into the reserve")
+    public ResponseEntity<java.util.Map<String, Integer>> includeScreening(
+            @PathVariable UUID id,
+            @Valid @RequestBody ScreeningIncludeRequestDto request
+    ) {
+        int included = talentReserveService.includeScreeningCandidates(id, request.employeeIds());
+        return ResponseEntity.ok(java.util.Map.of("included", included));
+    }
+
     @PostMapping("/{id}/screenings")
+    @PreAuthorize("@careerAccess.isHrOrAdmin()")
     @Operation(summary = "Start an analytics pre-screening for a talent reserve",
             description = "Screening does not create reserve candidates automatically")
     @ApiResponse(responseCode = "202", description = "Screening started",
@@ -147,10 +161,11 @@ public class TalentReserveController {
     @ApiResponse(responseCode = "503", description = "Analytics service is unavailable",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<TalentScreeningStartResponseDto> startScreening(
-            @Parameter(description = "Talent reserve identifier", required = true) @PathVariable UUID id
+            @Parameter(description = "Talent reserve identifier", required = true) @PathVariable UUID id,
+            @RequestBody(required = false) ScreeningStartRequestDto.CandidateSelection selection
     ) {
         return ResponseEntity.status(HttpStatus.ACCEPTED)
-                .body(talentReserveService.startScreening(id));
+                .body(talentReserveService.startScreening(id, selection));
     }
 
     @GetMapping("/{id}/screenings/{jobId}")

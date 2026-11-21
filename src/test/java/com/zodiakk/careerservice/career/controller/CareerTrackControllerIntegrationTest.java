@@ -61,7 +61,7 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(get("/api/v1/career/tracks/{id}", trackId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(asHr(patch("/api/v1/career/tracks/{id}", trackId))
+        JsonNode updated = read(mockMvc.perform(asHr(patch("/api/v1/career/tracks/{id}", trackId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerTrackUpdateRequestDto.builder()
                                 .code("BE")
@@ -69,7 +69,7 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
                                 .description("Updated backend track")
                                 .type(CareerTrackType.VERTICAL)
                                 .build())))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
         UUID juniorNodeId = id(read(mockMvc.perform(asHr(post("/api/v1/career/tracks/{id}/nodes", trackId))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -110,12 +110,13 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(delete("/api/v1/career/nodes/{id}", extraNodeId)))
                 .andExpect(status().isNoContent());
 
-        mockMvc.perform(asHr(post("/api/v1/career/tracks/{id}/publish", trackId))
+        JsonNode published = read(mockMvc.perform(asHr(post("/api/v1/career/tracks/{id}/publish", trackId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerTrackPublicationRequestDto.builder()
+                                .expectedVersion(version(updated))
                                 .comment("Publish the backend track")
                                 .build())))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
         mockMvc.perform(asHr(get("/api/v1/career/employees/{employeeId}/available-tracks", employeeId)))
                 .andExpect(status().isOk());
@@ -123,6 +124,7 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(post("/api/v1/career/tracks/{id}/archive", trackId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerTrackPublicationRequestDto.builder()
+                                .expectedVersion(version(published))
                                 .comment("Archive the backend track")
                                 .build())))
                 .andExpect(status().isOk());
@@ -163,5 +165,9 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
 
     private static UUID id(JsonNode node) {
         return UUID.fromString(node.get("id").asString());
+    }
+
+    private static long version(JsonNode node) {
+        return node.get("version").asLong();
     }
 }

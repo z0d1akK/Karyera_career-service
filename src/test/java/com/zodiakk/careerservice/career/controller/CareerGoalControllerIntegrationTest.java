@@ -50,24 +50,26 @@ class CareerGoalControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(get("/api/v1/career/goals/{id}", goalId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(asHr(patch("/api/v1/career/goals/{id}", goalId))
+        JsonNode updated = read(mockMvc.perform(asHr(patch("/api/v1/career/goals/{id}", goalId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(EmployeeCareerGoalUpdateRequestDto.builder()
                                 .motivation("Lead the platform team")
                                 .targetDate(LocalDate.of(2027, 12, 1))
                                 .build())))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
-        mockMvc.perform(asHr(post("/api/v1/career/goals/{id}/activate", goalId))
+        JsonNode active = read(mockMvc.perform(asHr(post("/api/v1/career/goals/{id}/activate", goalId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerGoalTransitionRequestDto.builder()
+                                .expectedVersion(version(updated))
                                 .comment("Activate the goal")
                                 .build())))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
         mockMvc.perform(asHr(post("/api/v1/career/goals/{id}/achieve", goalId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerGoalTransitionRequestDto.builder()
+                                .expectedVersion(version(active))
                                 .comment("Goal achieved")
                                 .build())))
                 .andExpect(status().isOk());
@@ -80,6 +82,7 @@ class CareerGoalControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(asHr(post("/api/v1/career/goals/{id}/cancel", id(second)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(CareerGoalTransitionRequestDto.builder()
+                                .expectedVersion(version(second))
                                 .comment("Cancel the goal")
                                 .build())))
                 .andExpect(status().isOk());
@@ -101,5 +104,9 @@ class CareerGoalControllerIntegrationTest extends AbstractIntegrationTest {
 
     private static UUID id(JsonNode node) {
         return UUID.fromString(node.get("id").asString());
+    }
+
+    private static long version(JsonNode node) {
+        return node.get("version").asLong();
     }
 }

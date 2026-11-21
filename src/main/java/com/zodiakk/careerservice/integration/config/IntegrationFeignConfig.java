@@ -2,6 +2,7 @@ package com.zodiakk.careerservice.integration.config;
 
 import com.zodiakk.careerservice.common.constants.Headers;
 import feign.RequestInterceptor;
+import feign.Retryer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 
@@ -16,5 +17,10 @@ public class IntegrationFeignConfig {
             @Value("${internal.api-key}") String internalApiKey
     ) {
         return template -> template.header(Headers.INTERNAL_KEY, internalApiKey);
+    }
+
+    @Bean
+    public Retryer idempotentGetRetryer() {
+        return new IdempotentGetRetryer();
     }
 }
