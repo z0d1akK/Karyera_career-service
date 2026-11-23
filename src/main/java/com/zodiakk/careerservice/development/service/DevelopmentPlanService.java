@@ -419,6 +419,7 @@ public class DevelopmentPlanService {
         DevelopmentActivity activity = findActivityForUpdate(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
         accessService.requireSelfOrManager(plan.getEmployeeId());
+        requireVersion(activity.getVersion(), dto.getExpectedVersion());
 
         assertActivitiesEditable(plan);
 

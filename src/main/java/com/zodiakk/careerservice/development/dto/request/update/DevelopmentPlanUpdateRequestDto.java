@@ -27,18 +27,9 @@ public class DevelopmentPlanUpdateRequestDto {
     @Schema(description = "Description")
     private String description;
 
-    @Schema(description = "Status")
-    private DevelopmentPlanStatus status;
-
     @Schema(description = "Start date")
     private LocalDate startDate;
 
     @Schema(description = "Target date")
     private LocalDate targetDate;
-
-    @Schema(description = "Approved by")
-    private UUID approvedBy;
-
-    @Schema(description = "Approved at")
-    private OffsetDateTime approvedAt;
 }

@@ -77,6 +77,7 @@ class DevelopmentPlanControllerIntegrationTest extends AbstractIntegrationTest {
                                 .title("Pass the Java certification")
                                 .description("Updated activity")
                                 .dueDate(LocalDate.of(2026, 6, 1))
+                                .expectedVersion(version(activity))
                                 .build())))
                 .andExpect(status().isOk()));
 

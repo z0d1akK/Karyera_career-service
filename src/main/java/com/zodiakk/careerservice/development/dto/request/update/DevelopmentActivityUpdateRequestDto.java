@@ -41,4 +41,7 @@ public class DevelopmentActivityUpdateRequestDto {
 
     @Schema(description = "Assigned by")
     private UUID assignedBy;
+
+    @Schema(description = "Expected version")
+    private Long expectedVersion;
 }

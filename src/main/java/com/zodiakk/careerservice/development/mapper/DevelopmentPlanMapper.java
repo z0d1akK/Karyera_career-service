@@ -7,6 +7,7 @@ import com.zodiakk.careerservice.development.dto.response.DevelopmentPlanRespons
 import com.zodiakk.careerservice.development.entity.DevelopmentPlan;
 
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 
 @Mapper(config = MapStructConfig.class)
@@ -16,5 +17,8 @@ public interface DevelopmentPlanMapper {
 
     DevelopmentPlanResponseDto toResponseDto(DevelopmentPlan entity);
 
+    @Mapping(target = "approvedBy", ignore = true)
+    @Mapping(target = "approvedAt", ignore = true)
+    @Mapping(target = "status", ignore = true)
     void updateEntity(DevelopmentPlanUpdateRequestDto dto, @MappingTarget DevelopmentPlan entity);
 }

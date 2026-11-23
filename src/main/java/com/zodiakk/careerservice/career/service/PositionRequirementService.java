@@ -12,6 +12,7 @@ import com.zodiakk.careerservice.career.repository.PositionRequirementRepository
 import com.zodiakk.careerservice.career.repository.RequiredSkillRepository;
 import com.zodiakk.careerservice.career.repository.specification.positionRequirement.PositionRequirementPageableFactory;
 import com.zodiakk.careerservice.career.repository.specification.positionRequirement.PositionRequirementSpecification;
+import com.zodiakk.careerservice.common.cache.CacheNames;
 import com.zodiakk.careerservice.common.constants.KafkaEventConstants;
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.enums.RequirementStatus;
@@ -26,6 +27,8 @@ import com.zodiakk.careerservice.security.access.CareerAccessService;
 import com.zodiakk.careerservice.security.util.SecurityUtils;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,6 +77,7 @@ public class PositionRequirementService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
     public PositionRequirementResponseDto create(PositionRequirementUpsertRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -100,6 +104,7 @@ public class PositionRequirementService {
         return toResponse(saved);
     }
 
+    @Cacheable(cacheNames = CacheNames.REQUIREMENTS, key = "#requirementId + ':' + @careerAccess.isHr()")
     public PositionRequirementResponseDto get(UUID requirementId) {
         PositionRequirement requirement = findRequirement(requirementId);
         if (!accessService.isHr() && requirement.getStatus() != RequirementStatus.PUBLISHED) {
@@ -108,11 +113,13 @@ public class PositionRequirementService {
         return toResponse(requirement);
     }
 
+    @Cacheable(cacheNames = CacheNames.REQUIREMENTS, key = "'internal:' + #requirementId")
     public PositionRequirementResponseDto getForInternal(UUID requirementId) {
         return toResponse(findRequirement(requirementId));
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
     public PositionRequirementResponseDto update(UUID requirementId, PositionRequirementUpsertRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -142,6 +149,7 @@ public class PositionRequirementService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
     public PositionRequirementResponseDto publish(UUID requirementId) {
         accessService.requireHrOnly();
 
@@ -195,6 +203,7 @@ public class PositionRequirementService {
         return toResponse(requirement);
     }
 
+    @Cacheable(cacheNames = CacheNames.REQUIREMENTS, key = "'current:' + #positionId + ':' + #gradeId")
     public PositionRequirementResponseDto current(UUID positionId, UUID gradeId) {
         return requirementRepository
                 .findFirstByPositionIdAndGradeIdAndStatusOrderByRevisionDesc(

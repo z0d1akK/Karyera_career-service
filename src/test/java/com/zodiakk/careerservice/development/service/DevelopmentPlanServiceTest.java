@@ -820,7 +820,11 @@ class DevelopmentPlanServiceTest {
 
             DevelopmentActivityResponseDto response = service.updateActivity(
                     ACTIVITY_ID,
-                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").skillId(SKILL_ID).build()
+                    DevelopmentActivityUpdateRequestDto.builder()
+                            .title("Updated")
+                            .skillId(SKILL_ID)
+                            .expectedVersion(VERSION)
+                            .build()
             );
 
             assertThat(activity.getStatus()).isEqualTo(DevelopmentActivityStatus.IN_PROGRESS);
@@ -838,7 +842,7 @@ class DevelopmentPlanServiceTest {
 
             assertThatThrownBy(() -> service.updateActivity(
                     ACTIVITY_ID,
-                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").build()
+                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").expectedVersion(VERSION).build()
             ))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("Мероприятие в состоянии %s не может быть переведён в состояние изменение"
@@ -870,7 +874,7 @@ class DevelopmentPlanServiceTest {
 
             assertThatThrownBy(() -> service.updateActivity(
                     ACTIVITY_ID,
-                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").build()
+                    DevelopmentActivityUpdateRequestDto.builder().title("Updated").expectedVersion(VERSION).build()
             ))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("В активном плане сотрудник сдаёт мероприятие и добавляет подтверждения, но не меняет его");

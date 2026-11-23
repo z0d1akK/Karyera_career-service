@@ -27,6 +27,7 @@ import com.zodiakk.careerservice.career.repository.CareerTrackRevisionRepository
 import com.zodiakk.careerservice.career.repository.CareerTransitionRepository;
 import com.zodiakk.careerservice.career.repository.specification.careerTrack.CareerTrackPageableFactory;
 import com.zodiakk.careerservice.career.repository.specification.careerTrack.CareerTrackSpecification;
+import com.zodiakk.careerservice.common.cache.CacheNames;
 import com.zodiakk.careerservice.common.constants.KafkaEventConstants;
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.enums.CareerRevisionStatus;
@@ -44,6 +45,8 @@ import com.zodiakk.careerservice.security.access.CareerAccessService;
 import com.zodiakk.careerservice.security.util.SecurityUtils;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -104,6 +107,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackResponseDto create(CareerTrackCreateRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -119,6 +123,7 @@ public class CareerTrackService {
         return toResponse(trackRepository.save(track));
     }
 
+    @Cacheable(cacheNames = CacheNames.TRACKS, key = "#trackId + ':' + @careerAccess.isHrOrAdmin()")
     public CareerTrackResponseDto get(UUID trackId) {
         CareerTrack track = findTrack(trackId);
 
@@ -130,6 +135,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackResponseDto update(UUID trackId, CareerTrackUpdateRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -152,6 +158,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackNodeResponseDto addNode(UUID trackId, CareerTrackNodeCreateRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -183,6 +190,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackNodeResponseDto updateNode(UUID nodeId, CareerTrackNodeUpdateRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -217,6 +225,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public void deleteNode(UUID nodeId) {
         accessService.requireHrOnly();
 
@@ -233,6 +242,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTransitionResponseDto addTransition(UUID trackId, CareerTransitionCreateRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -269,6 +279,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public void deleteTransition(UUID transitionId) {
         accessService.requireHrOnly();
 
@@ -283,6 +294,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackResponseDto publish(UUID trackId, CareerTrackPublicationRequestDto dto) {
         accessService.requireHrOnly();
 
@@ -356,6 +368,7 @@ public class CareerTrackService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackResponseDto archive(UUID trackId, CareerTrackPublicationRequestDto dto) {
         accessService.requireHrOnly();
 
