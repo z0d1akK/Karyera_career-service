@@ -32,4 +32,7 @@ public class EmployeeCareerGoalUpdateRequestDto {
 
     @Schema(description = "Target date")
     private LocalDate targetDate;
+
+    @Schema(description = "Expected version")
+    private Long expectedVersion;
 }

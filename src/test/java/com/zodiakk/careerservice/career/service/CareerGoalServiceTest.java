@@ -426,7 +426,7 @@ class CareerGoalServiceTest {
         @DisplayName("keeps the current status when the mapper tries to change it")
         void shouldKeepStatusWhileUpdatingMotivation() {
             EmployeeCareerGoal goal = goal(CareerGoalStatus.PROPOSED);
-            EmployeeCareerGoalUpdateRequestDto request = EmployeeCareerGoalUpdateRequestDto.builder()
+            EmployeeCareerGoalUpdateRequestDto request = EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION)
                     .motivation("Updated")
                     .targetDate(TARGET_DATE.plusDays(1))
                     .status(CareerGoalStatus.ACHIEVED)
@@ -459,7 +459,7 @@ class CareerGoalServiceTest {
 
             careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder().motivation("Still going").build()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION).motivation("Still going").build()
             );
 
             assertThat(goal.getStatus()).isEqualTo(CareerGoalStatus.ACTIVE);
@@ -477,7 +477,7 @@ class CareerGoalServiceTest {
 
             careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder().targetPositionId(OTHER_POSITION_ID).build()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION).targetPositionId(OTHER_POSITION_ID).build()
             );
 
             assertThat(goal.getTargetPositionId()).isEqualTo(OTHER_POSITION_ID);
@@ -499,7 +499,7 @@ class CareerGoalServiceTest {
 
             careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION)
                             .targetGradeId(OTHER_GRADE_ID)
                             .targetNodeId(NODE_ID)
                             .build()
@@ -520,7 +520,7 @@ class CareerGoalServiceTest {
 
             assertThatThrownBy(() -> careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION)
                             .targetPositionId(OTHER_POSITION_ID)
                             .targetNodeId(NODE_ID)
                             .build()
@@ -539,7 +539,7 @@ class CareerGoalServiceTest {
 
             assertThatThrownBy(() -> careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder().motivation("Too late").build()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION).motivation("Too late").build()
             ))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessageContaining(status.name())
@@ -556,7 +556,7 @@ class CareerGoalServiceTest {
 
             assertThatThrownBy(() -> careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder().motivation("Updated").build()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION).motivation("Updated").build()
             ))
                     .isInstanceOf(CareerGoalNotFoundException.class)
                     .hasMessageContaining(GOAL_ID.toString());
@@ -572,7 +572,7 @@ class CareerGoalServiceTest {
 
             assertThatThrownBy(() -> careerGoalService.update(
                     GOAL_ID,
-                    EmployeeCareerGoalUpdateRequestDto.builder().motivation("Updated").build()
+                    EmployeeCareerGoalUpdateRequestDto.builder().expectedVersion(VERSION).motivation("Updated").build()
             )).isInstanceOf(AccessDeniedException.class);
 
             verifyNoInteractions(goalMapper);

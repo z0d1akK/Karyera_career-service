@@ -376,7 +376,7 @@ public class DevelopmentPlanService {
         DevelopmentPlan plan = findPlanForUpdate(planId);
         accessService.requireSelfOrManager(plan.getEmployeeId());
 
-        checkVersion(plan.getVersion(), dto.getExpectedVersion());
+        requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
         requirePlanTransition(plan, DevelopmentPlanStatus.CANCELLED);
 
@@ -481,6 +481,11 @@ public class DevelopmentPlanService {
         DevelopmentActivity activity = findActivityForUpdate(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
         accessService.requireManagerOrHr(plan.getEmployeeId());
+        if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
+            throw new InvalidStateTransitionException(
+                    "Подтвердить мероприятие можно только в активном плане развития"
+            );
+        }
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 
@@ -520,6 +525,11 @@ public class DevelopmentPlanService {
         DevelopmentActivity activity = findActivityForUpdate(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
         accessService.requireManagerOrHr(plan.getEmployeeId());
+        if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
+            throw new InvalidStateTransitionException(
+                    "Отклонить мероприятие можно только в активном плане развития"
+            );
+        }
 
         checkVersion(activity.getVersion(), dto.getExpectedVersion());
 

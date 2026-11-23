@@ -412,7 +412,7 @@ public class TalentReserveService {
                 .current(reserve.getTargetPositionId(), reserve.getTargetGradeId())
                 .getId();
 
-        ScreeningStartRequestDto.CandidateSelection resolved = resolveSelection(reserve, selection);
+        ScreeningStartRequestDto.CandidateSelection resolved = resolveSelection(selection);
 
         ScreeningStartResponseDto response = analyticsIntegrationService.startScreening(
                 new ScreeningStartRequestDto(
@@ -674,18 +674,13 @@ public class TalentReserveService {
     }
 
     private ScreeningStartRequestDto.CandidateSelection resolveSelection(
-            TalentReserve reserve,
             ScreeningStartRequestDto.CandidateSelection selection
     ) {
         if (selection != null && "EXPLICIT".equalsIgnoreCase(selection.type())) {
             return selection;
         }
-        UUID positionId = selection != null && selection.positionId() != null
-                ? selection.positionId()
-                : reserve.getTargetPositionId();
-        UUID gradeId = selection != null && selection.gradeId() != null
-                ? selection.gradeId()
-                : reserve.getTargetGradeId();
+        UUID positionId = selection == null ? null : selection.positionId();
+        UUID gradeId = selection == null ? null : selection.gradeId();
         UUID departmentId = selection == null ? null : selection.departmentId();
         List<UUID> employeeIds = selection == null ? null : selection.employeeIds();
         return new ScreeningStartRequestDto.CandidateSelection(

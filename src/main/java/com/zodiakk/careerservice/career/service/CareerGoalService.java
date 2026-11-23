@@ -126,6 +126,12 @@ public class CareerGoalService {
         EmployeeCareerGoal goal = findGoalForUpdate(goalId);
         accessService.requireSelfOrManager(goal.getEmployeeId());
 
+        if (dto.getExpectedVersion() == null || !dto.getExpectedVersion().equals(goal.getVersion())) {
+            throw new org.springframework.dao.OptimisticLockingFailureException(
+                    "Ожидаемая версия карьерной цели не совпадает с текущей"
+            );
+        }
+
         if (isTerminal(goal.getStatus())) {
             throw new InvalidStateTransitionException(
                     "Карьерная цель",
@@ -150,7 +156,12 @@ public class CareerGoalService {
         }
 
         if (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null) {
-            validateTargetNode(dto.getTargetNodeId(), targetPositionId, targetGradeId);
+            UUID nodeId = dto.getTargetNodeId() != null ? dto.getTargetNodeId() : goal.getTargetNodeId();
+            if (dto.getTargetNodeId() == null && (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null)) {
+                goal.setTargetNodeId(null);
+                nodeId = null;
+            }
+            validateTargetNode(nodeId, targetPositionId, targetGradeId);
         }
 
         CareerGoalStatus previousStatus = goal.getStatus();

@@ -55,6 +55,7 @@ class CareerGoalControllerIntegrationTest extends AbstractIntegrationTest {
                         .content(toJson(EmployeeCareerGoalUpdateRequestDto.builder()
                                 .motivation("Lead the platform team")
                                 .targetDate(LocalDate.of(2027, 12, 1))
+                                .expectedVersion(version(created))
                                 .build())))
                 .andExpect(status().isOk()));
 
