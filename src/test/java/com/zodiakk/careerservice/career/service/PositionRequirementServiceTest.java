@@ -147,7 +147,7 @@ class PositionRequirementServiceTest {
             when(requirementRepository.findAll(any(Specification.class), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(requirement), PageRequest.of(1, 5), 6));
             when(requirementMapper.toResponseDto(requirement)).thenReturn(response);
-            when(requiredSkillRepository.findAllByRequirementId(REQUIREMENT_ID)).thenReturn(List.of());
+            when(requiredSkillRepository.findAllByRequirementIdIn(any())).thenReturn(List.of());
 
             Page<PositionRequirementResponseDto> result = positionRequirementService.list(filter, pageRequest);
 
@@ -393,6 +393,7 @@ class PositionRequirementServiceTest {
         void shouldUpdateDraft() {
             PositionRequirement requirement = requirement(RequirementStatus.DRAFT, 1);
             when(requirementRepository.findByIdForUpdate(REQUIREMENT_ID)).thenReturn(Optional.of(requirement));
+            when(requirementRepository.saveAndFlush(requirement)).thenReturn(requirement);
             stubResponse();
 
             PositionRequirementResponseDto result = positionRequirementService.update(
@@ -417,6 +418,7 @@ class PositionRequirementServiceTest {
         void shouldClearSkillsWhenOmitted() {
             PositionRequirement requirement = requirement(RequirementStatus.DRAFT, 1);
             when(requirementRepository.findByIdForUpdate(REQUIREMENT_ID)).thenReturn(Optional.of(requirement));
+            when(requirementRepository.saveAndFlush(requirement)).thenReturn(requirement);
             stubResponse();
 
             positionRequirementService.update(REQUIREMENT_ID, request(null));
@@ -516,7 +518,7 @@ class PositionRequirementServiceTest {
             when(requiredSkillMapper.toResponseDto(any(RequiredSkill.class)))
                     .thenReturn(RequiredSkillResponseDto.builder().skillId(SKILL_ID).build());
 
-            PositionRequirementResponseDto result = positionRequirementService.publish(REQUIREMENT_ID);
+            PositionRequirementResponseDto result = positionRequirementService.publish(REQUIREMENT_ID, 0L);
 
             assertThat(result).isSameAs(response);
             assertThat(requirement.getStatus()).isEqualTo(RequirementStatus.PUBLISHED);
@@ -556,7 +558,7 @@ class PositionRequirementServiceTest {
             when(requiredSkillMapper.toResponseDto(any(RequiredSkill.class)))
                     .thenReturn(RequiredSkillResponseDto.builder().skillId(SKILL_ID).build());
 
-            positionRequirementService.publish(REQUIREMENT_ID);
+            positionRequirementService.publish(REQUIREMENT_ID, 0L);
 
             assertThat(requirement.getStatus()).isEqualTo(RequirementStatus.PUBLISHED);
             assertThat(requirement.getPublishedBy()).isEqualTo(USER_ID);
@@ -570,7 +572,7 @@ class PositionRequirementServiceTest {
                     .thenReturn(Optional.of(requirement(RequirementStatus.DRAFT, 1)));
             when(requiredSkillRepository.findAllByRequirementId(REQUIREMENT_ID)).thenReturn(List.of());
 
-            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID))
+            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID, 0L))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("Требования к должности без навыков не могут быть опубликованы");
 
@@ -586,7 +588,7 @@ class PositionRequirementServiceTest {
             when(requirementRepository.findByIdForUpdate(REQUIREMENT_ID))
                     .thenReturn(Optional.of(requirement(status, 1)));
 
-            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID))
+            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID, 0L))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessageContaining(status.name())
                     .hasMessageContaining(RequirementStatus.PUBLISHED.name());
@@ -599,7 +601,7 @@ class PositionRequirementServiceTest {
         void shouldThrowWhenMissing() {
             when(requirementRepository.findByIdForUpdate(REQUIREMENT_ID)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID))
+            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID, 0L))
                     .isInstanceOf(PositionRequirementNotFoundException.class)
                     .hasMessageContaining(REQUIREMENT_ID.toString());
         }
@@ -609,7 +611,7 @@ class PositionRequirementServiceTest {
         void shouldDenyWithoutHrRights() {
             denyHr();
 
-            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID))
+            assertThatThrownBy(() -> positionRequirementService.publish(REQUIREMENT_ID, 0L))
                     .isInstanceOf(AccessDeniedException.class);
 
             verifyNoInteractions(requirementRepository);
@@ -748,6 +750,7 @@ class PositionRequirementServiceTest {
                 .status(status)
                 .description("Old")
                 .minExperienceMonths(12)
+                .version(0L)
                 .build();
     }
 
@@ -780,6 +783,7 @@ class PositionRequirementServiceTest {
                 .description("Backend requirements")
                 .minExperienceMonths(24)
                 .skills(skills)
+                .expectedVersion(0L)
                 .build();
     }
 

@@ -1,5 +1,9 @@
 package com.zodiakk.careerservice.career.service;
 
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.PlatformTransactionManager;
+
 import com.zodiakk.careerservice.career.dto.request.action.PositionRequirementUpsertRequestDto;
 import com.zodiakk.careerservice.career.dto.request.action.RequiredSkillItemDto;
 import com.zodiakk.careerservice.career.dto.request.filter.PositionRequirementFilterDto;
@@ -31,14 +35,17 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -55,6 +62,13 @@ public class PositionRequirementService {
 
     private final EmployeeDirectoryService employeeDirectory;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     private final OutboxEventService outboxEventService;
 
     private final CareerAccessService accessService;
@@ -69,39 +83,64 @@ public class PositionRequirementService {
             }
             filter.setStatus(RequirementStatus.PUBLISHED);
         }
-        return requirementRepository.findAll(
-                        PositionRequirementSpecification.filter(filter),
-                        PositionRequirementPageableFactory.create(pageRequest)
-                )
-                .map(this::toResponse);
+        Page<PositionRequirement> page = requirementRepository.findAll(
+                PositionRequirementSpecification.filter(filter),
+                PositionRequirementPageableFactory.create(pageRequest)
+        );
+
+        List<UUID> ids = page.getContent().stream().map(PositionRequirement::getId).toList();
+        Map<UUID, List<RequiredSkill>> skillsByRequirement = ids.isEmpty()
+                ? Map.of()
+                : requiredSkillRepository.findAllByRequirementIdIn(ids).stream()
+                        .collect(Collectors.groupingBy(RequiredSkill::getRequirementId));
+
+        return page.map(requirement -> {
+            PositionRequirementResponseDto response = requirementMapper.toResponseDto(requirement);
+            response.setSkills(
+                    skillsByRequirement.getOrDefault(requirement.getId(), List.of()).stream()
+                            .map(requiredSkillMapper::toResponseDto)
+                            .toList()
+            );
+            return response;
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
     public PositionRequirementResponseDto create(PositionRequirementUpsertRequestDto dto) {
         accessService.requireHrOnly();
 
         employeeDirectory.requirePosition(dto.getPositionId());
         employeeDirectory.requireGrade(dto.getGradeId());
+        if (dto.getSkills() != null) {
+            Set<UUID> unique = new HashSet<>();
+            for (RequiredSkillItemDto skill : dto.getSkills()) {
+                if (unique.add(skill.getSkillId())) {
+                    employeeDirectory.requireSkill(skill.getSkillId());
+                }
+            }
+        }
 
-        int revision = requirementRepository
-                .findTopByPositionIdAndGradeIdOrderByRevisionDesc(dto.getPositionId(), dto.getGradeId())
-                .map(existing -> existing.getRevision() + 1)
-                .orElse(1);
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            int revision = requirementRepository
+                    .findTopByPositionIdAndGradeIdOrderByRevisionDesc(dto.getPositionId(), dto.getGradeId())
+                    .map(existing -> existing.getRevision() + 1)
+                    .orElse(1);
 
-        PositionRequirement requirement = PositionRequirement.builder()
-                .positionId(dto.getPositionId())
-                .gradeId(dto.getGradeId())
-                .revision(revision)
-                .status(RequirementStatus.DRAFT)
-                .description(dto.getDescription())
-                .minExperienceMonths(dto.getMinExperienceMonths())
-                .build();
+            PositionRequirement requirement = PositionRequirement.builder()
+                    .positionId(dto.getPositionId())
+                    .gradeId(dto.getGradeId())
+                    .revision(revision)
+                    .status(RequirementStatus.DRAFT)
+                    .description(dto.getDescription())
+                    .minExperienceMonths(dto.getMinExperienceMonths())
+                    .build();
 
-        PositionRequirement saved = requirementRepository.save(requirement);
-        replaceSkills(saved.getId(), dto.getSkills());
+            PositionRequirement saved = requirementRepository.save(requirement);
+            replaceSkills(saved.getId(), dto.getSkills());
 
-        return toResponse(saved);
+            return toResponse(saved);
+        });
     }
 
     @Cacheable(cacheNames = CacheNames.REQUIREMENTS, key = "#requirementId + ':' + @careerAccess.isHr()")
@@ -118,16 +157,18 @@ public class PositionRequirementService {
         return toResponse(findRequirement(requirementId));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
     public PositionRequirementResponseDto update(UUID requirementId, PositionRequirementUpsertRequestDto dto) {
         accessService.requireHrOnly();
 
-        PositionRequirement requirement = findRequirementForUpdate(requirementId);
+        PositionRequirement requirement = findRequirement(requirementId);
 
         if (requirement.getStatus() != RequirementStatus.DRAFT) {
             throw ImmutableResourceException.publishedRequirement();
         }
+
+        requireExpectedVersion(dto == null ? null : dto.getExpectedVersion(), requirement.getVersion());
 
         if (!requirement.getPositionId().equals(dto.getPositionId())
                 || !requirement.getGradeId().equals(dto.getGradeId())) {
@@ -138,22 +179,33 @@ public class PositionRequirementService {
 
         employeeDirectory.requirePosition(dto.getPositionId());
         employeeDirectory.requireGrade(dto.getGradeId());
+        if (dto.getSkills() != null) {
+            Set<UUID> unique = new HashSet<>();
+            for (RequiredSkillItemDto skill : dto.getSkills()) {
+                if (unique.add(skill.getSkillId())) {
+                    employeeDirectory.requireSkill(skill.getSkillId());
+                }
+            }
+        }
 
-        requirement.setDescription(dto.getDescription());
-        requirement.setMinExperienceMonths(dto.getMinExperienceMonths());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            requirement.setDescription(dto.getDescription());
+            requirement.setMinExperienceMonths(dto.getMinExperienceMonths());
 
-        requirementRepository.saveAndFlush(requirement);
-        replaceSkills(requirement.getId(), dto.getSkills());
+            PositionRequirement saved = requirementRepository.saveAndFlush(requirement);
+            replaceSkills(saved.getId(), dto.getSkills());
 
-        return toResponse(requirement);
+            return toResponse(saved);
+        });
     }
 
     @Transactional
     @CacheEvict(cacheNames = CacheNames.REQUIREMENTS, allEntries = true)
-    public PositionRequirementResponseDto publish(UUID requirementId) {
+    public PositionRequirementResponseDto publish(UUID requirementId, Long expectedVersion) {
         accessService.requireHrOnly();
 
         PositionRequirement requirement = findRequirementForUpdate(requirementId);
+        requireExpectedVersion(expectedVersion, requirement.getVersion());
 
         if (requirement.getStatus() != RequirementStatus.DRAFT) {
             throw new InvalidStateTransitionException(
@@ -192,7 +244,7 @@ public class PositionRequirementService {
                 KafkaEventConstants.AGGREGATE_TYPE_POSITION_REQUIREMENT,
                 KafkaEventConstants.POSITION_REQUIREMENT_PUBLISHED,
                 KafkaEventConstants.EVENT_VERSION_V1,
-                java.util.Map.of(
+                Map.of(
                         "requirementId", requirement.getId(),
                         "positionId", requirement.getPositionId(),
                         "gradeId", requirement.getGradeId(),
@@ -272,8 +324,6 @@ public class PositionRequirementService {
                 throw DuplicateResourceException.requiredSkill();
             }
 
-            employeeDirectory.requireSkill(skill.getSkillId());
-
             RequiredSkill entity = RequiredSkill.builder()
                     .requirementId(requirementId)
                     .skillId(skill.getSkillId())
@@ -287,8 +337,18 @@ public class PositionRequirementService {
         }
     }
 
+    private void requireExpectedVersion(Long expectedVersion, Long actualVersion) {
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(actualVersion)) {
+            throw new OptimisticLockingFailureException("Ожидаемая версия не совпадает с текущей");
+        }
+    }
+
     private PositionRequirement findRequirement(UUID requirementId) {
         return requirementRepository.findById(requirementId)
+                .or(() -> requirementRepository.findByIdForUpdate(requirementId))
                 .orElseThrow(() -> PositionRequirementNotFoundException.requirement(requirementId));
     }
 

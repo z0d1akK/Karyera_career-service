@@ -1,6 +1,5 @@
 package com.zodiakk.careerservice.development.dto.request.update;
 
-import com.zodiakk.careerservice.common.enums.*;
 import com.zodiakk.careerservice.common.validation.ValidationMessages;
 
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -32,4 +31,7 @@ public class DevelopmentPlanUpdateRequestDto {
 
     @Schema(description = "Target date")
     private LocalDate targetDate;
+
+    @Schema(description = "Expected version")
+    private Long expectedVersion;
 }

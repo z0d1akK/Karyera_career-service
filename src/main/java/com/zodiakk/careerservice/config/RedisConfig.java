@@ -1,5 +1,7 @@
 package com.zodiakk.careerservice.config;
 
+import java.util.Collection;
+
 import com.zodiakk.careerservice.common.cache.CacheNames;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.Cache;
@@ -35,7 +37,10 @@ public class RedisConfig implements CachingConfigurer {
     public CacheManager cacheManager(RedisConnectionFactory connectionFactory) {
         PolymorphicTypeValidator typeValidator =
                 BasicPolymorphicTypeValidator.builder()
-                        .allowIfBaseType(Object.class)
+                        .allowIfSubType("com.zodiakk.careerservice.career.dto.")
+                        .allowIfSubType("com.zodiakk.careerservice.common.enums.")
+                        .allowIfSubType(Collection.class)
+                        .allowIfSubType(Map.class)
                         .build();
 
         GenericJacksonJsonRedisSerializer serializer =

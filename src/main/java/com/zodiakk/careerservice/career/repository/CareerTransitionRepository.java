@@ -18,6 +18,8 @@ public interface CareerTransitionRepository extends JpaRepository<CareerTransiti
 
     List<CareerTransition> findAllBySourceNodeIdAndActiveTrue(UUID sourceNodeId);
 
+    List<CareerTransition> findAllBySourceNodeIdInAndActiveTrue(Collection<UUID> sourceNodeIds);
+
     boolean existsBySourceNodeIdAndTargetNodeId(UUID sourceNodeId, UUID targetNodeId);
 
 }

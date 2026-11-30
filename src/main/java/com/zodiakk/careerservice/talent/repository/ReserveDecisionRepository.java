@@ -12,4 +12,6 @@ public interface ReserveDecisionRepository extends JpaRepository<ReserveDecision
 
     List<ReserveDecision> findAllByCandidateIdOrderByDecidedAtDesc(UUID candidateId);
 
+    List<ReserveDecision> findAllByCandidateIdInOrderByDecidedAtDesc(Collection<UUID> candidateIds);
+
 }

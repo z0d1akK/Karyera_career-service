@@ -14,10 +14,9 @@ public interface CareerTrackNodeRepository extends JpaRepository<CareerTrackNode
 
     Optional<CareerTrackNode> findByTrackIdAndPositionIdAndGradeId(UUID trackId, UUID positionId, UUID gradeId);
 
+    List<CareerTrackNode> findAllByPositionIdAndGradeIdAndTrackIdIn(UUID positionId, UUID gradeId, Collection<UUID> trackIds);
+
     boolean existsByTrackIdAndPositionIdAndGradeId(UUID trackId, UUID positionId, UUID gradeId);
 
     boolean existsByTrackIdAndPositionIdAndGradeIdAndIdNot(UUID trackId, UUID positionId, UUID gradeId, UUID id);
-
-    List<CareerTrackNode> findAllByTrackIdAndIsEntryPointTrue(UUID trackId);
-
 }

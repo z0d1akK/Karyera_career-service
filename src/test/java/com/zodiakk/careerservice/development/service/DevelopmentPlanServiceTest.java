@@ -178,7 +178,7 @@ class DevelopmentPlanServiceTest {
             when(planRepository.findAll(anySpecification(), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(plan)));
             stubPlanMapper();
-            when(activityRepository.findAllByPlanIdOrderByDueDateAsc(PLAN_ID)).thenReturn(List.of());
+            when(activityRepository.findAllByPlanIdInOrderByDueDateAsc(any())).thenReturn(List.of());
 
             assertThatCode(() -> service.listByEmployee(EMPLOYEE_ID, null, page()))
                     .doesNotThrowAnyException();
@@ -197,8 +197,9 @@ class DevelopmentPlanServiceTest {
             when(planRepository.findAll(anySpecification(), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(plan(DevelopmentPlanStatus.ACTIVE))));
             stubPlanMapper();
-            when(activityRepository.findAllByPlanIdOrderByDueDateAsc(PLAN_ID))
+            when(activityRepository.findAllByPlanIdInOrderByDueDateAsc(any()))
                     .thenReturn(List.of(completed, cancelled, planned));
+            when(evidenceRepository.findAllByActivityIdIn(any())).thenReturn(List.of());
 
             var page = service.listByEmployee(EMPLOYEE_ID, filter, page());
 
@@ -382,6 +383,7 @@ class DevelopmentPlanServiceTest {
             DevelopmentPlanResponseDto response = service.update(PLAN_ID, DevelopmentPlanUpdateRequestDto.builder()
                     .careerGoalId(GOAL_ID)
                     .title("Updated")
+                    .expectedVersion(VERSION)
                     .build());
 
             assertThat(plan.getStatus()).isEqualTo(status);
@@ -397,9 +399,41 @@ class DevelopmentPlanServiceTest {
 
             assertThatThrownBy(() -> service.update(PLAN_ID, DevelopmentPlanUpdateRequestDto.builder()
                     .title("Updated")
+                    .expectedVersion(VERSION)
                     .build()))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("План развития в состоянии ACTIVE не может быть переведён в состояние изменение");
+
+            verify(planMapper, never()).updateEntity(any(), any());
+        }
+
+        @Test
+        @DisplayName("rejects a stale expected version")
+        void shouldRejectVersionMismatch() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.DRAFT)));
+
+            assertThatThrownBy(() -> service.update(PLAN_ID, DevelopmentPlanUpdateRequestDto.builder()
+                    .title("Updated")
+                    .expectedVersion(99L)
+                    .build()))
+                    .isInstanceOf(OptimisticLockingFailureException.class)
+                    .hasMessage("Ожидаемая версия не совпадает с текущей");
+
+            verify(planMapper, never()).updateEntity(any(), any());
+        }
+
+        @Test
+        @DisplayName("rejects an update when the caller omits expected version")
+        void shouldRejectMissingExpectedVersion() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.DRAFT)));
+
+            assertThatThrownBy(() -> service.update(PLAN_ID, DevelopmentPlanUpdateRequestDto.builder()
+                    .title("Updated")
+                    .build()))
+                    .isInstanceOf(OptimisticLockingFailureException.class)
+                    .hasMessage("Ожидаемая версия не совпадает с текущей");
 
             verify(planMapper, never()).updateEntity(any(), any());
         }
@@ -412,6 +446,7 @@ class DevelopmentPlanServiceTest {
 
             assertThatThrownBy(() -> service.update(PLAN_ID, DevelopmentPlanUpdateRequestDto.builder()
                     .startDate(LocalDate.of(2026, 7, 1))
+                    .expectedVersion(VERSION)
                     .build()))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("Целевая дата плана развития не может быть раньше даты начала");
@@ -439,15 +474,16 @@ class DevelopmentPlanServiceTest {
         }
 
         @Test
-        @DisplayName("skips the version check when the caller does not send one")
-        void shouldAllowMissingExpectedVersion() {
-            DevelopmentPlan plan = plan(DevelopmentPlanStatus.DRAFT);
-            when(planRepository.findByIdForUpdate(PLAN_ID)).thenReturn(Optional.of(plan));
-            when(planRepository.saveAndFlush(plan)).thenReturn(plan);
-            stubPlanMapper();
-            when(activityRepository.findAllByPlanIdOrderByDueDateAsc(PLAN_ID)).thenReturn(List.of());
+        @DisplayName("rejects submit when the caller omits expected version")
+        void shouldRejectMissingExpectedVersion() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.DRAFT)));
 
-            assertThatCode(() -> service.submit(PLAN_ID, submitRequest(null))).doesNotThrowAnyException();
+            assertThatThrownBy(() -> service.submit(PLAN_ID, submitRequest(null)))
+                    .isInstanceOf(OptimisticLockingFailureException.class)
+                    .hasMessage("Ожидаемая версия не совпадает с текущей");
+
+            verify(planRepository, never()).saveAndFlush(any());
         }
 
         @ParameterizedTest
@@ -474,6 +510,20 @@ class DevelopmentPlanServiceTest {
             assertThatThrownBy(() -> service.submit(PLAN_ID, submitRequest(99L)))
                     .isInstanceOf(OptimisticLockingFailureException.class)
                     .hasMessage("Ожидаемая версия не совпадает с текущей");
+
+            verify(planRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("checks access before opening the write transaction")
+        void shouldCheckAccessBeforeWrite() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.DRAFT)));
+            doThrow(new AccessDeniedException("Нет доступа"))
+                    .when(accessService).requireSelfOrManager(EMPLOYEE_ID);
+
+            assertThatThrownBy(() -> service.submit(PLAN_ID, submitRequest(VERSION)))
+                    .isInstanceOf(AccessDeniedException.class);
 
             verify(planRepository, never()).saveAndFlush(any());
         }
@@ -593,6 +643,39 @@ class DevelopmentPlanServiceTest {
             assertThat(reviewCaptor.getValue().getDecision()).isEqualTo(PlanReviewDecision.CHANGES_REQUESTED);
             assertThat(reviewCaptor.getValue().getComment()).isEqualTo("revise");
             verifyNoInteractions(outboxEventService);
+        }
+
+        @Test
+        @DisplayName("rejects a change request when the caller omits expected version")
+        void shouldRejectMissingExpectedVersion() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.SUBMITTED)));
+
+            assertThatThrownBy(() -> service.requestChanges(PLAN_ID, DevelopmentPlanReviewRequestDto.builder()
+                    .decision(PlanReviewDecision.CHANGES_REQUESTED)
+                    .comment("revise")
+                    .build()))
+                    .isInstanceOf(OptimisticLockingFailureException.class)
+                    .hasMessage("Ожидаемая версия не совпадает с текущей");
+
+            verify(planRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("rejects a stale expected version")
+        void shouldRejectVersionMismatch() {
+            when(planRepository.findByIdForUpdate(PLAN_ID))
+                    .thenReturn(Optional.of(plan(DevelopmentPlanStatus.SUBMITTED)));
+
+            assertThatThrownBy(() -> service.requestChanges(PLAN_ID, DevelopmentPlanReviewRequestDto.builder()
+                    .decision(PlanReviewDecision.CHANGES_REQUESTED)
+                    .comment("revise")
+                    .expectedVersion(99L)
+                    .build()))
+                    .isInstanceOf(OptimisticLockingFailureException.class)
+                    .hasMessage("Ожидаемая версия не совпадает с текущей");
+
+            verify(planRepository, never()).saveAndFlush(any());
         }
 
         @ParameterizedTest

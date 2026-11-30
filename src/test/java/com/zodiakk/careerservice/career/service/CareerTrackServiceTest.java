@@ -393,6 +393,7 @@ class CareerTrackServiceTest {
                     .name("Platform")
                     .description("Updated")
                     .type(CareerTrackType.EXPERT)
+                    .expectedVersion(VERSION)
                     .build();
             when(trackRepository.findByIdForUpdate(TRACK_ID)).thenReturn(Optional.of(track));
             when(trackRepository.existsByCodeIgnoreCaseAndIdNot("  NEW-CODE  ", TRACK_ID)).thenReturn(false);
@@ -416,6 +417,7 @@ class CareerTrackServiceTest {
             CareerTrack track = track(CareerTrackStatus.DRAFT);
             CareerTrackUpdateRequestDto request = CareerTrackUpdateRequestDto.builder()
                     .name("Platform")
+                    .expectedVersion(VERSION)
                     .build();
             when(trackRepository.findByIdForUpdate(TRACK_ID)).thenReturn(Optional.of(track));
             applyTrackUpdate();
@@ -430,11 +432,31 @@ class CareerTrackServiceTest {
         }
 
         @Test
+        @DisplayName("ignores status on PATCH and keeps DRAFT until publish")
+        void shouldIgnoreStatusOnPatch() {
+            CareerTrack track = track(CareerTrackStatus.DRAFT);
+            CareerTrackUpdateRequestDto request = CareerTrackUpdateRequestDto.builder()
+                    .name("Platform")
+                    .status(CareerTrackStatus.PUBLISHED)
+                    .expectedVersion(VERSION)
+                    .build();
+            when(trackRepository.findByIdForUpdate(TRACK_ID)).thenReturn(Optional.of(track));
+            applyTrackUpdate();
+            stubSaveAndFlush();
+            stubEmptyGraph();
+
+            careerTrackService.update(TRACK_ID, request);
+
+            assertThat(track.getStatus()).isEqualTo(CareerTrackStatus.DRAFT);
+        }
+
+        @Test
         @DisplayName("skips the uniqueness check for a blank code and stores the trimmed value")
         void shouldSkipUniquenessCheckForBlankCode() {
             CareerTrack track = track(CareerTrackStatus.DRAFT);
             CareerTrackUpdateRequestDto request = CareerTrackUpdateRequestDto.builder()
                     .code("   ")
+                    .expectedVersion(VERSION)
                     .build();
             when(trackRepository.findByIdForUpdate(TRACK_ID)).thenReturn(Optional.of(track));
             applyTrackUpdate();
@@ -453,6 +475,7 @@ class CareerTrackServiceTest {
             CareerTrack track = track(CareerTrackStatus.DRAFT);
             CareerTrackUpdateRequestDto request = CareerTrackUpdateRequestDto.builder()
                     .code("TAKEN")
+                    .expectedVersion(VERSION)
                     .build();
             when(trackRepository.findByIdForUpdate(TRACK_ID)).thenReturn(Optional.of(track));
             when(trackRepository.existsByCodeIgnoreCaseAndIdNot("TAKEN", TRACK_ID)).thenReturn(true);
@@ -1306,7 +1329,8 @@ class CareerTrackServiceTest {
                     .thenReturn(Optional.of(track(CareerTrackStatus.DRAFT)));
 
             assertThatThrownBy(() -> careerTrackService.publish(TRACK_ID, null))
-                    .isInstanceOf(OptimisticLockingFailureException.class);
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("expectedVersion is required");
 
             verify(nodeRepository, never()).findAllByTrackIdOrderByDisplayOrderAsc(any());
         }
@@ -1320,7 +1344,8 @@ class CareerTrackServiceTest {
             assertThatThrownBy(() -> careerTrackService.publish(
                     TRACK_ID,
                     CareerTrackPublicationRequestDto.builder().build()
-            )).isInstanceOf(OptimisticLockingFailureException.class);
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("expectedVersion is required");
 
             verify(nodeRepository, never()).findAllByTrackIdOrderByDisplayOrderAsc(any());
         }
@@ -1479,11 +1504,9 @@ class CareerTrackServiceTest {
             when(employeeDirectory.requireEmployee(EMPLOYEE_ID))
                     .thenReturn(employee(POSITION_ID, GRADE_ID));
             when(trackRepository.findAllByStatus(CareerTrackStatus.PUBLISHED)).thenReturn(List.of(matching, other));
-            when(nodeRepository.findByTrackIdAndPositionIdAndGradeId(TRACK_ID, POSITION_ID, GRADE_ID))
-                    .thenReturn(Optional.of(current));
-            when(nodeRepository.findByTrackIdAndPositionIdAndGradeId(OTHER_TRACK_ID, POSITION_ID, GRADE_ID))
-                    .thenReturn(Optional.empty());
-            when(transitionRepository.findAllBySourceNodeIdAndActiveTrue(NODE_ID))
+            when(nodeRepository.findAllByPositionIdAndGradeIdAndTrackIdIn(POSITION_ID, GRADE_ID, List.of(TRACK_ID, OTHER_TRACK_ID)))
+                    .thenReturn(List.of(current));
+            when(transitionRepository.findAllBySourceNodeIdInAndActiveTrue(List.of(NODE_ID)))
                     .thenReturn(List.of(
                             transition(TRANSITION_ID, NODE_ID, OTHER_NODE_ID),
                             transition(OTHER_TRANSITION_ID, NODE_ID, THIRD_NODE_ID)
@@ -1499,6 +1522,8 @@ class CareerTrackServiceTest {
             assertThat(result.get(0).getCurrentNodeId()).isEqualTo(NODE_ID);
             assertThat(result.get(0).getAvailableTargetNodeIds()).containsExactly(OTHER_NODE_ID, THIRD_NODE_ID);
             verify(accessService).requireSelfOrManager(EMPLOYEE_ID);
+            verify(nodeRepository).findAllByPositionIdAndGradeIdAndTrackIdIn(POSITION_ID, GRADE_ID, List.of(TRACK_ID, OTHER_TRACK_ID));
+            verify(transitionRepository).findAllBySourceNodeIdInAndActiveTrue(List.of(NODE_ID));
         }
 
         @Test

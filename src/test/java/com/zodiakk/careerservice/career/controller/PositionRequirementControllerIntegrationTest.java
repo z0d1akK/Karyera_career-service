@@ -50,7 +50,7 @@ class PositionRequirementControllerIntegrationTest extends AbstractIntegrationTe
         mockMvc.perform(asHr(get("/api/v1/career/requirements/{id}", requirementId)))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(asHr(put("/api/v1/career/requirements/{id}", requirementId))
+        JsonNode updated = read(mockMvc.perform(asHr(put("/api/v1/career/requirements/{id}", requirementId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(toJson(requirement(
                                 position.id(),
@@ -59,9 +59,11 @@ class PositionRequirementControllerIntegrationTest extends AbstractIntegrationTe
                                 "Updated requirements",
                                 4
                         ))))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk()));
 
-        mockMvc.perform(asHr(post("/api/v1/career/requirements/{id}/publish", requirementId)))
+        mockMvc.perform(asHr(post("/api/v1/career/requirements/{id}/publish", requirementId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":" + updated.get("version").asLong() + "}"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(asHr(get("/api/v1/career/requirements/current"))
@@ -87,6 +89,7 @@ class PositionRequirementControllerIntegrationTest extends AbstractIntegrationTe
                 .gradeId(gradeId)
                 .description(description)
                 .minExperienceMonths(24)
+                .expectedVersion(0L)
                 .skills(List.of(RequiredSkillItemDto.builder()
                         .skillId(skillId)
                         .requiredLevel(level)

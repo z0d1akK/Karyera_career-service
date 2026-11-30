@@ -1,5 +1,11 @@
 package com.zodiakk.careerservice.career.service;
 
+import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+
 import com.zodiakk.careerservice.career.dto.request.action.CareerTrackNodeCreateRequestDto;
 import com.zodiakk.careerservice.career.dto.request.action.CareerTrackPublicationRequestDto;
 import com.zodiakk.careerservice.career.dto.request.action.CareerTransitionCreateRequestDto;
@@ -62,6 +68,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -85,6 +92,13 @@ public class CareerTrackService {
     private final CareerTrackRevisionMapper revisionMapper;
 
     private final EmployeeDirectoryService employeeDirectory;
+
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     private final OutboxEventService outboxEventService;
 
@@ -141,6 +155,7 @@ public class CareerTrackService {
 
         CareerTrack track = findTrackForUpdate(trackId);
         assertDraft(track);
+        validateVersion(dto == null ? null : dto.getExpectedVersion(), track.getVersion());
 
         if (dto.getCode() != null
                 && !dto.getCode().isBlank()
@@ -157,16 +172,18 @@ public class CareerTrackService {
         return toResponse(trackRepository.saveAndFlush(track));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackNodeResponseDto addNode(UUID trackId, CareerTrackNodeCreateRequestDto dto) {
         accessService.requireHrOnly();
 
-        CareerTrack track = findTrackForUpdate(trackId);
+        CareerTrack track = findTrack(trackId);
         assertDraft(track);
 
         employeeDirectory.requirePosition(dto.getPositionId());
         employeeDirectory.requireGrade(dto.getGradeId());
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
 
         if (nodeRepository.existsByTrackIdAndPositionIdAndGradeId(
                 trackId,
@@ -187,15 +204,16 @@ public class CareerTrackService {
                 .build();
 
         return nodeMapper.toResponseDto(nodeRepository.save(node));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     @CacheEvict(cacheNames = CacheNames.TRACKS, allEntries = true)
     public CareerTrackNodeResponseDto updateNode(UUID nodeId, CareerTrackNodeUpdateRequestDto dto) {
         accessService.requireHrOnly();
 
         CareerTrackNode node = findNode(nodeId);
-        CareerTrack track = findTrackForUpdate(node.getTrackId());
+        CareerTrack track = findTrack(node.getTrackId());
         assertDraft(track);
 
         UUID positionId = dto.getPositionId() != null ? dto.getPositionId() : node.getPositionId();
@@ -209,19 +227,21 @@ public class CareerTrackService {
             employeeDirectory.requireGrade(gradeId);
         }
 
-        if ((dto.getPositionId() != null || dto.getGradeId() != null)
-                && nodeRepository.existsByTrackIdAndPositionIdAndGradeIdAndIdNot(
-                node.getTrackId(),
-                positionId,
-                gradeId,
-                nodeId
-        )) {
-            throw DuplicateResourceException.trackNode();
-        }
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            if ((dto.getPositionId() != null || dto.getGradeId() != null)
+                    && nodeRepository.existsByTrackIdAndPositionIdAndGradeIdAndIdNot(
+                    node.getTrackId(),
+                    positionId,
+                    gradeId,
+                    nodeId
+            )) {
+                throw DuplicateResourceException.trackNode();
+            }
 
-        nodeMapper.updateEntity(dto, node);
+            nodeMapper.updateEntity(dto, node);
 
-        return nodeMapper.toResponseDto(nodeRepository.saveAndFlush(node));
+            return nodeMapper.toResponseDto(nodeRepository.saveAndFlush(node));
+        });
     }
 
     @Transactional
@@ -407,27 +427,42 @@ public class CareerTrackService {
             return List.of();
         }
 
-        List<AvailableCareerTrackDto> result = new ArrayList<>();
+        List<CareerTrack> tracks = trackRepository.findAllByStatus(CareerTrackStatus.PUBLISHED);
+        if (tracks.isEmpty()) {
+            return List.of();
+        }
 
-        for (CareerTrack track : trackRepository.findAllByStatus(CareerTrackStatus.PUBLISHED)) {
-            nodeRepository.findByTrackIdAndPositionIdAndGradeId(
-                            track.getId(),
-                            employee.positionId(),
-                            employee.gradeId()
-                    )
-                    .ifPresent(node -> result.add(AvailableCareerTrackDto.builder()
-                            .trackId(track.getId())
-                            .code(track.getCode())
-                            .name(track.getName())
-                            .type(track.getType())
-                            .currentNodeId(node.getId())
-                            .availableTargetNodeIds(
-                                    transitionRepository.findAllBySourceNodeIdAndActiveTrue(node.getId())
-                                            .stream()
-                                            .map(CareerTransition::getTargetNodeId)
-                                            .toList()
-                            )
-                            .build()));
+        List<UUID> trackIds = tracks.stream().map(CareerTrack::getId).toList();
+        Map<UUID, CareerTrackNode> nodeByTrack = nodeRepository
+                .findAllByPositionIdAndGradeIdAndTrackIdIn(employee.positionId(), employee.gradeId(), trackIds)
+                .stream()
+                .collect(Collectors.toMap(CareerTrackNode::getTrackId, node -> node, (left, right) -> left));
+        if (nodeByTrack.isEmpty()) {
+            return List.of();
+        }
+
+        Map<UUID, List<UUID>> targetsByNode = transitionRepository
+                .findAllBySourceNodeIdInAndActiveTrue(nodeByTrack.values().stream().map(CareerTrackNode::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(
+                        CareerTransition::getSourceNodeId,
+                        Collectors.mapping(CareerTransition::getTargetNodeId, Collectors.toList())
+                ));
+
+        List<AvailableCareerTrackDto> result = new ArrayList<>();
+        for (CareerTrack track : tracks) {
+            CareerTrackNode node = nodeByTrack.get(track.getId());
+            if (node == null) {
+                continue;
+            }
+            result.add(AvailableCareerTrackDto.builder()
+                    .trackId(track.getId())
+                    .code(track.getCode())
+                    .name(track.getName())
+                    .type(track.getType())
+                    .currentNodeId(node.getId())
+                    .availableTargetNodeIds(targetsByNode.getOrDefault(node.getId(), List.of()))
+                    .build());
         }
 
         return result;
@@ -485,7 +520,7 @@ public class CareerTrackService {
                             .estimatedMonths(transition.getEstimatedMonths())
                             .build();
                 })
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .toList();
 
         response.setTargets(targets);
@@ -621,8 +656,11 @@ public class CareerTrackService {
     }
 
     private void validateVersion(Long expectedVersion, Long actualVersion) {
-        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
-            throw new org.springframework.dao.OptimisticLockingFailureException(
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(actualVersion)) {
+            throw new OptimisticLockingFailureException(
                     "Ожидаемая версия карьерного трека не совпадает с текущей"
             );
         }
@@ -636,6 +674,7 @@ public class CareerTrackService {
 
     private CareerTrack findTrack(UUID trackId) {
         return trackRepository.findById(trackId)
+                .or(() -> trackRepository.findByIdForUpdate(trackId))
                 .orElseThrow(() -> new CareerTrackNotFoundException(trackId));
     }
 

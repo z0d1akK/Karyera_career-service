@@ -37,4 +37,7 @@ public class PositionRequirementUpsertRequestDto {
     @Schema(description = "Required skills")
     @Valid
     private List<RequiredSkillItemDto> skills;
+
+    @Schema(description = "Row version from the last read")
+    private Long expectedVersion;
 }

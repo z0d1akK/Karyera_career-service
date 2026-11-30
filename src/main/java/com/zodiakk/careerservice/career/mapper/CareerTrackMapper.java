@@ -7,6 +7,7 @@ import com.zodiakk.careerservice.career.entity.CareerTrack;
 import com.zodiakk.careerservice.config.MapStructConfig;
 
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 
 @Mapper(config = MapStructConfig.class)
@@ -16,5 +17,6 @@ public interface CareerTrackMapper {
 
     CareerTrackResponseDto toResponseDto(CareerTrack entity);
 
+    @Mapping(target = "status", ignore = true)
     void updateEntity(CareerTrackUpdateRequestDto dto, @MappingTarget CareerTrack entity);
 }

@@ -41,7 +41,7 @@ public class OutboxPublisher {
         try {
             kafkaTemplate.send(
                     careerEventsTopic,
-                    event.getAggregateId().toString(),
+                    event.getId().toString(),
                     event.getPayload()
             ).whenComplete((result, ex) -> complete(event, ex));
         } catch (RuntimeException ex) {

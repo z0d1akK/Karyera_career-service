@@ -93,6 +93,7 @@ class TalentReserveControllerIntegrationTest extends AbstractIntegrationTest {
                         .content(toJson(TalentReserveUpdateRequestDto.builder()
                                 .name("Leadership reserve 2026")
                                 .description("Updated reserve")
+                                .expectedVersion(version(created))
                                 .build())))
                 .andExpect(status().isOk()));
 
@@ -185,7 +186,9 @@ class TalentReserveControllerIntegrationTest extends AbstractIntegrationTest {
                                 .build())))
                 .andExpect(status().isCreated()));
 
-        mockMvc.perform(hr(post("/api/v1/career/requirements/{id}/publish", id(created))))
+        mockMvc.perform(hr(post("/api/v1/career/requirements/{id}/publish", id(created)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":0}"))
                 .andExpect(status().isOk());
     }
 

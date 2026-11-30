@@ -11,6 +11,8 @@ import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupItemDto
 import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupRequestDto;
 import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupResponseDto;
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,9 +21,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -98,6 +102,16 @@ class EmployeeDirectoryServiceTest {
                     .isInstanceOf(IntegrationUnavailableException.class)
                     .hasMessage("Сервис сотрудников недоступен. Попробуйте позднее")
                     .hasCause(failure);
+        }
+
+        @Test
+        @DisplayName("translates a time limiter timeout into IntegrationUnavailableException")
+        void shouldTranslateTimeLimiterTimeout() {
+            when(client.lookupEmployees(any())).thenThrow(timeLimiterTimeout());
+
+            assertThatThrownBy(() -> service.findEmployees(List.of(EMPLOYEE_ID)))
+                    .isInstanceOf(IntegrationUnavailableException.class)
+                    .hasMessage("Сервис сотрудников недоступен. Попробуйте позднее");
         }
     }
 
@@ -257,6 +271,41 @@ class EmployeeDirectoryServiceTest {
                     .hasMessage("Сервис сотрудников недоступен. Попробуйте позднее")
                     .hasCause(failure);
         }
+
+        @Test
+        @DisplayName("translates a wrapped time limiter timeout into IntegrationUnavailableException")
+        void shouldTranslateWrappedTimeout() {
+            when(client.getByUserId(USER_ID)).thenThrow(timeLimiterTimeout());
+
+            assertThatThrownBy(() -> service.findByUserId(USER_ID))
+                    .isInstanceOf(IntegrationUnavailableException.class)
+                    .hasMessage("Сервис сотрудников недоступен. Попробуйте позднее")
+                    .cause()
+                    .isInstanceOf(NoFallbackAvailableException.class);
+        }
+
+        @Test
+        @DisplayName("translates a wrapped 404 into a missing-employee exception")
+        void shouldTranslateWrappedNotFound() {
+            when(client.getByUserId(USER_ID)).thenThrow(new NoFallbackAvailableException(
+                    "No fallback available.",
+                    mock(FeignException.NotFound.class)
+            ));
+
+            assertThatThrownBy(() -> service.findByUserId(USER_ID))
+                    .isInstanceOf(ReferenceDataException.class)
+                    .hasMessage("Сотрудник не найден");
+        }
+
+        @Test
+        @DisplayName("keeps an unexpected failure unchanged")
+        void shouldRethrowUnexpectedFailure() {
+            IllegalStateException failure = new IllegalStateException("boom");
+            when(client.getByUserId(USER_ID)).thenThrow(failure);
+
+            assertThatThrownBy(() -> service.findByUserId(USER_ID))
+                    .isSameAs(failure);
+        }
     }
 
     @Nested
@@ -300,6 +349,27 @@ class EmployeeDirectoryServiceTest {
                     .hasMessage("Не удалось получить область доступа к сотруднику")
                     .hasCause(failure);
         }
+
+        @Test
+        @DisplayName("translates an open circuit into IntegrationUnavailableException")
+        void shouldTranslateOpenCircuit() {
+            CallNotPermittedException open = CallNotPermittedException.createCallNotPermittedException(
+                    CircuitBreaker.ofDefaults("employee-service")
+            );
+            when(client.getAccessScope(EMPLOYEE_ID, ACTOR_ID))
+                    .thenThrow(new NoFallbackAvailableException("No fallback available.", open));
+
+            assertThatThrownBy(() -> service.getAccessScope(EMPLOYEE_ID, ACTOR_ID))
+                    .isInstanceOf(IntegrationUnavailableException.class)
+                    .hasMessage("Не удалось получить область доступа к сотруднику");
+        }
+    }
+
+    private NoFallbackAvailableException timeLimiterTimeout() {
+        return new NoFallbackAvailableException(
+                "No fallback available.",
+                new TimeoutException("TimeLimiter 'EmployeeInternalClientgetByUserIdUUID'")
+        );
     }
 
     private EmployeeLookupItemDto employee(boolean active) {

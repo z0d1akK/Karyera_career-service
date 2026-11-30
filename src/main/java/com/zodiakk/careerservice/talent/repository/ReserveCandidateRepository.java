@@ -15,15 +15,13 @@ public interface ReserveCandidateRepository extends JpaRepository<ReserveCandida
 
     List<ReserveCandidate> findAllByReserveId(UUID reserveId);
 
-    List<ReserveCandidate> findAllByReserveIdAndStatus(UUID reserveId, ReserveCandidateStatus status);
-
-    List<ReserveCandidate> findAllByEmployeeId(UUID employeeId);
-
-    Optional<ReserveCandidate> findFirstByReserveIdAndEmployeeIdAndStatusIn(
-            UUID reserveId,
-            UUID employeeId,
-            Collection<ReserveCandidateStatus> statuses
-    );
+    @Query("""
+            SELECT c.reserveId, COUNT(c)
+            FROM ReserveCandidate c
+            WHERE c.reserveId IN :reserveIds
+            GROUP BY c.reserveId
+            """)
+    List<Object[]> countGroupedByReserveId(@Param("reserveIds") Collection<UUID> reserveIds);
 
     boolean existsByReserveIdAndEmployeeIdAndStatusIn(
             UUID reserveId,

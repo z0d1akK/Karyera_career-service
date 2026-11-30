@@ -185,8 +185,8 @@ class TalentReserveServiceTest {
             when(reserveRepository.findAll(anyReserveSpecification(), any(Pageable.class)))
                     .thenReturn(new PageImpl<>(List.of(reserve)));
             stubReserveMapper();
-            when(candidateRepository.findAllByReserveId(RESERVE_ID))
-                    .thenReturn(List.of(candidate(ReserveCandidateStatus.NOMINATED)));
+            when(candidateRepository.countGroupedByReserveId(any()))
+                    .thenReturn(java.util.List.<Object[]>of(new Object[]{RESERVE_ID, 1L}));
 
             assertThat(service.list(null, page()).getContent())
                     .singleElement()
@@ -323,6 +323,7 @@ class TalentReserveServiceTest {
                     .name("  Renamed  ")
                     .targetPositionId(POSITION_ID)
                     .targetGradeId(GRADE_ID)
+                    .expectedVersion(VERSION)
                     .build());
 
             assertThat(reserve.getStatus()).isEqualTo(TalentReserveStatus.ACTIVE);
@@ -340,7 +341,10 @@ class TalentReserveServiceTest {
             stubReserveMapper();
             when(candidateRepository.findAllByReserveId(RESERVE_ID)).thenReturn(List.of());
 
-            service.update(RESERVE_ID, TalentReserveUpdateRequestDto.builder().description("notes").build());
+            service.update(RESERVE_ID, TalentReserveUpdateRequestDto.builder()
+                    .description("notes")
+                    .expectedVersion(VERSION)
+                    .build());
 
             assertThat(reserve.getName()).isEqualTo("Leadership");
             verify(employeeDirectory, never()).requirePosition(any());
@@ -359,7 +363,10 @@ class TalentReserveServiceTest {
                 return null;
             }).when(reserveMapper).updateEntity(any(), eq(reserve));
 
-            assertThatThrownBy(() -> service.update(RESERVE_ID, new TalentReserveUpdateRequestDto()))
+            TalentReserveUpdateRequestDto inverted = new TalentReserveUpdateRequestDto();
+            inverted.setExpectedVersion(VERSION);
+
+            assertThatThrownBy(() -> service.update(RESERVE_ID, inverted))
                     .isInstanceOf(InvalidStateTransitionException.class)
                     .hasMessage("Дата окончания действия кадрового резерва не может быть раньше даты начала");
 
@@ -485,7 +492,7 @@ class TalentReserveServiceTest {
             when(candidateMapper.toResponseDto(candidate)).thenReturn(ReserveCandidateResponseDto.builder()
                     .id(CANDIDATE_ID)
                     .build());
-            when(decisionRepository.findAllByCandidateIdOrderByDecidedAtDesc(CANDIDATE_ID))
+            when(decisionRepository.findAllByCandidateIdInOrderByDecidedAtDesc(any()))
                     .thenReturn(List.of(decision));
             when(decisionMapper.toResponseDto(decision))
                     .thenReturn(ReserveDecisionResponseDto.builder().id(DECISION_ID).build());
@@ -812,6 +819,25 @@ class TalentReserveServiceTest {
         }
 
         @Test
+        @DisplayName("rejects a decision when the caller omits expected version")
+        void shouldRejectMissingExpectedVersion() {
+            ReserveCandidate candidate = candidate(ReserveCandidateStatus.NOMINATED);
+            when(candidateRepository.findById(CANDIDATE_ID)).thenReturn(Optional.of(candidate));
+            when(reserveRepository.findByIdForUpdate(RESERVE_ID))
+                    .thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
+            when(candidateRepository.findByIdForUpdate(CANDIDATE_ID)).thenReturn(Optional.of(candidate));
+
+            ReserveCandidateDecisionCreateRequestDto dto = decision(ReserveDecisionType.APPROVE, null);
+            dto.setExpectedVersion(null);
+
+            assertThatThrownBy(() -> service.decide(CANDIDATE_ID, dto))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("expectedVersion is required");
+
+            verify(decisionRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("propagates an access denial before loading the candidate")
         void shouldDenyAccess() {
             doThrow(new AccessDeniedException("Недостаточно прав для управления карьерными справочниками"))
@@ -867,7 +893,9 @@ class TalentReserveServiceTest {
         @Test
         @DisplayName("starts screening against the current requirement of an active reserve")
         void shouldStartScreening() {
-            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
+            TalentReserve reserve = reserve(TalentReserveStatus.ACTIVE);
+            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve));
+            when(reserveRepository.findByIdForUpdate(RESERVE_ID)).thenReturn(Optional.of(reserve));
             when(requirementService.current(POSITION_ID, GRADE_ID))
                     .thenReturn(PositionRequirementResponseDto.builder().id(REQUIREMENT_ID).build());
             when(analyticsIntegrationService.startScreening(any(ScreeningStartRequestDto.class)))
@@ -891,7 +919,9 @@ class TalentReserveServiceTest {
         @Test
         @DisplayName("returns empty job fields when analytics returns no body")
         void shouldTolerateNullScreeningResponse() {
-            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve(TalentReserveStatus.ACTIVE)));
+            TalentReserve reserve = reserve(TalentReserveStatus.ACTIVE);
+            when(reserveRepository.findById(RESERVE_ID)).thenReturn(Optional.of(reserve));
+            when(reserveRepository.findByIdForUpdate(RESERVE_ID)).thenReturn(Optional.of(reserve));
             when(requirementService.current(POSITION_ID, GRADE_ID))
                     .thenReturn(PositionRequirementResponseDto.builder().id(REQUIREMENT_ID).build());
             when(analyticsIntegrationService.startScreening(any())).thenReturn(null);

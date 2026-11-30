@@ -12,11 +12,7 @@ public interface RequiredSkillRepository extends JpaRepository<RequiredSkill, UU
 
     List<RequiredSkill> findAllByRequirementId(UUID requirementId);
 
-    List<RequiredSkill> findAllByRequirementIdAndMandatoryTrue(UUID requirementId);
-
-    Optional<RequiredSkill> findByRequirementIdAndSkillId(UUID requirementId, UUID skillId);
-
-    boolean existsByRequirementIdAndSkillId(UUID requirementId, UUID skillId);
+    List<RequiredSkill> findAllByRequirementIdIn(Collection<UUID> requirementIds);
 
     void deleteAllByRequirementId(UUID requirementId);
 

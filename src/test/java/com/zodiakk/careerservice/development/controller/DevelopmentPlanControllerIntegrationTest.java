@@ -62,6 +62,7 @@ class DevelopmentPlanControllerIntegrationTest extends AbstractIntegrationTest {
                         .content(toJson(DevelopmentPlanUpdateRequestDto.builder()
                                 .title("Backend growth plan")
                                 .description("Updated description")
+                                .expectedVersion(version(created))
                                 .build())))
                 .andExpect(status().isOk()));
 

@@ -1,5 +1,6 @@
 package com.zodiakk.careerservice.career.controller;
 
+import com.zodiakk.careerservice.career.dto.request.action.PositionRequirementPublishRequestDto;
 import com.zodiakk.careerservice.career.dto.request.action.PositionRequirementUpsertRequestDto;
 import com.zodiakk.careerservice.career.dto.request.filter.PositionRequirementFilterDto;
 import com.zodiakk.careerservice.career.dto.response.PositionRequirementResponseDto;
@@ -91,9 +92,10 @@ public class PositionRequirementController {
     @ApiResponse(responseCode = "409", description = "Requirement cannot be published",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public ResponseEntity<PositionRequirementResponseDto> publish(
-            @Parameter(description = "Requirement identifier", required = true) @PathVariable UUID id
+            @Parameter(description = "Requirement identifier", required = true) @PathVariable UUID id,
+            @Valid @RequestBody PositionRequirementPublishRequestDto request
     ) {
-        return ResponseEntity.ok(requirementService.publish(id));
+        return ResponseEntity.ok(requirementService.publish(id, request.getExpectedVersion()));
     }
 
     @GetMapping("/current")

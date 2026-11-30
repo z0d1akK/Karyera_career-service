@@ -1,5 +1,9 @@
 package com.zodiakk.careerservice.integration.employee.service;
 
+import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
 import com.zodiakk.careerservice.common.exception.IntegrationUnavailableException;
 import com.zodiakk.careerservice.common.exception.domain.ReferenceDataException;
 import com.zodiakk.careerservice.integration.employee.client.EmployeeInternalClient;
@@ -12,6 +16,7 @@ import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupRequest
 import com.zodiakk.careerservice.integration.employee.dto.ReferenceLookupResponseDto;
 
 import feign.FeignException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -48,15 +53,13 @@ public class EmployeeDirectoryService {
             return Map.of();
         }
 
-        try {
-            EmployeeLookupResponseDto response = client.lookupEmployees(
-                    new EmployeeLookupRequestDto(List.copyOf(new LinkedHashSet<>(employeeIds)))
-            );
-
-            return toEmployeeMap(response);
-        } catch (FeignException ex) {
-            throw unavailable(EMPLOYEE_LOOKUP_FAILED, ex);
-        }
+        return call(
+                () -> toEmployeeMap(client.lookupEmployees(
+                        new EmployeeLookupRequestDto(List.copyOf(new LinkedHashSet<>(employeeIds)))
+                )),
+                EMPLOYEE_LOOKUP_FAILED,
+                null
+        );
     }
 
     public ReferenceLookupItemDto requirePosition(UUID positionId) {
@@ -96,29 +99,25 @@ public class EmployeeDirectoryService {
     }
 
     public EmployeeLookupItemDto findByUserId(UUID userId) {
-        try {
-            return client.getByUserId(userId);
-        } catch (FeignException.NotFound ex) {
-            throw ReferenceDataException.employeeNotFound(userId);
-        } catch (FeignException ex) {
-            throw unavailable(EMPLOYEE_LOOKUP_FAILED, ex);
-        }
+        return call(
+                () -> client.getByUserId(userId),
+                EMPLOYEE_LOOKUP_FAILED,
+                () -> ReferenceDataException.employeeNotFound(userId)
+        );
     }
 
     public EmployeeAccessScopeDto getAccessScope(UUID employeeId, UUID actorEmployeeId) {
-        try {
-            return client.getAccessScope(employeeId, actorEmployeeId);
-        } catch (FeignException.NotFound ex) {
-            throw ReferenceDataException.employeeNotFound(employeeId);
-        } catch (FeignException ex) {
-            throw unavailable(ACCESS_SCOPE_FAILED, ex);
-        }
+        return call(
+                () -> client.getAccessScope(employeeId, actorEmployeeId),
+                ACCESS_SCOPE_FAILED,
+                () -> ReferenceDataException.employeeNotFound(employeeId)
+        );
     }
 
     private ReferenceLookupItemDto requireReference(
             Map<UUID, ReferenceLookupItemDto> resolved,
             UUID id,
-            java.util.function.Supplier<RuntimeException> missing
+            Supplier<RuntimeException> missing
     ) {
         ReferenceLookupItemDto item = resolved.get(id);
 
@@ -131,29 +130,72 @@ public class EmployeeDirectoryService {
 
     private Map<UUID, ReferenceLookupItemDto> lookupReferences(
             Collection<UUID> ids,
-            java.util.function.Function<ReferenceLookupRequestDto, ReferenceLookupResponseDto> lookup
+            Function<ReferenceLookupRequestDto, ReferenceLookupResponseDto> lookup
     ) {
         if (ids == null || ids.isEmpty()) {
             return Map.of();
         }
 
+        return call(() -> indexReferences(lookup.apply(
+                new ReferenceLookupRequestDto(List.copyOf(new LinkedHashSet<>(ids)))
+        )), EMPLOYEE_LOOKUP_FAILED, null);
+    }
+
+    private Map<UUID, ReferenceLookupItemDto> indexReferences(ReferenceLookupResponseDto response) {
+        Map<UUID, ReferenceLookupItemDto> resolved = new HashMap<>();
+
+        if (response != null && response.items() != null) {
+            for (ReferenceLookupItemDto item : response.items()) {
+                resolved.put(item.id(), item);
+            }
+        }
+
+        return resolved;
+    }
+
+    private <T> T call(Supplier<T> action, String message, Supplier<RuntimeException> notFound) {
         try {
-            ReferenceLookupResponseDto response = lookup.apply(
-                    new ReferenceLookupRequestDto(List.copyOf(new LinkedHashSet<>(ids)))
-            );
+            return action.get();
+        } catch (RuntimeException ex) {
+            throw translate(ex, message, notFound);
+        }
+    }
 
-            Map<UUID, ReferenceLookupItemDto> resolved = new HashMap<>();
+    private RuntimeException translate(
+            RuntimeException error,
+            String message,
+            Supplier<RuntimeException> notFound
+    ) {
+        if (notFound != null && findCause(error, FeignException.NotFound.class) != null) {
+            return notFound.get();
+        }
 
-            if (response != null && response.items() != null) {
-                for (ReferenceLookupItemDto item : response.items()) {
-                    resolved.put(item.id(), item);
-                }
+        if (findCause(error, FeignException.class) != null || isUnavailable(error)) {
+            return unavailable(message, error);
+        }
+
+        return error;
+    }
+
+    private boolean isUnavailable(Throwable error) {
+        return findCause(error, TimeoutException.class) != null
+                || findCause(error, CallNotPermittedException.class) != null;
+    }
+
+    private <T extends Throwable> T findCause(Throwable error, Class<T> type) {
+        Throwable current = error;
+        int depth = 0;
+
+        while (current != null && depth < 8) {
+            if (type.isInstance(current)) {
+                return type.cast(current);
             }
 
-            return resolved;
-        } catch (FeignException ex) {
-            throw unavailable(EMPLOYEE_LOOKUP_FAILED, ex);
+            current = current.getCause();
+            depth++;
         }
+
+        return null;
     }
 
     private Map<UUID, EmployeeLookupItemDto> toEmployeeMap(EmployeeLookupResponseDto response) {
@@ -170,7 +212,7 @@ public class EmployeeDirectoryService {
         return employees;
     }
 
-    private IntegrationUnavailableException unavailable(String message, FeignException cause) {
+    private IntegrationUnavailableException unavailable(String message, Throwable cause) {
         log.warn("Employee service call failed: {}", cause.getMessage());
         return new IntegrationUnavailableException(message, cause);
     }

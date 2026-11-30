@@ -1,6 +1,5 @@
 package com.zodiakk.careerservice.development.repository;
 
-import com.zodiakk.careerservice.common.enums.*;
 import com.zodiakk.careerservice.development.entity.ActivityEvidence;
 
 import org.springframework.data.jpa.repository.*;
@@ -13,11 +12,6 @@ public interface ActivityEvidenceRepository extends JpaRepository<ActivityEviden
 
     List<ActivityEvidence> findAllByActivityId(UUID activityId);
 
-    List<ActivityEvidence> findAllByActivityIdAndVerificationStatus(
-            UUID activityId,
-            EvidenceVerificationStatus verificationStatus
-    );
-
-    long countByActivityId(UUID activityId);
+    List<ActivityEvidence> findAllByActivityIdIn(Collection<UUID> activityIds);
 
 }

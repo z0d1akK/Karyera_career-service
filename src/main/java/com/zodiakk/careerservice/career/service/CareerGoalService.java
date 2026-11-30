@@ -1,5 +1,9 @@
 package com.zodiakk.careerservice.career.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.PlatformTransactionManager;
+
 import com.zodiakk.careerservice.career.dto.request.action.CareerGoalCreateRequestDto;
 import com.zodiakk.careerservice.career.dto.request.action.CareerGoalTransitionRequestDto;
 import com.zodiakk.careerservice.career.dto.request.filter.EmployeeCareerGoalFilterDto;
@@ -31,6 +35,7 @@ import com.zodiakk.careerservice.security.util.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -55,6 +60,13 @@ public class CareerGoalService {
     private final OutboxEventService outboxEventService;
 
     private final CareerAccessService accessService;
+
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
 
     public Page<EmployeeCareerGoalResponseDto> listByEmployee(
             UUID employeeId,
@@ -82,7 +94,7 @@ public class CareerGoalService {
         return goals.map(goal -> toResponse(goal, positions, grades));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public EmployeeCareerGoalResponseDto create(UUID employeeId, CareerGoalCreateRequestDto dto) {
         accessService.requireSelfOrManager(employeeId);
 
@@ -97,21 +109,23 @@ public class CareerGoalService {
 
         validateTargetNode(dto.getTargetNodeId(), dto.getTargetPositionId(), dto.getTargetGradeId());
 
-        EmployeeCareerGoal goal = EmployeeCareerGoal.builder()
-                .employeeId(employeeId)
-                .targetPositionId(dto.getTargetPositionId())
-                .targetGradeId(dto.getTargetGradeId())
-                .targetNodeId(dto.getTargetNodeId())
-                .status(CareerGoalStatus.PROPOSED)
-                .motivation(dto.getMotivation())
-                .targetDate(dto.getTargetDate())
-                .createdBy(SecurityUtils.getCurrentUserId())
-                .build();
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            EmployeeCareerGoal goal = EmployeeCareerGoal.builder()
+                    .employeeId(employeeId)
+                    .targetPositionId(dto.getTargetPositionId())
+                    .targetGradeId(dto.getTargetGradeId())
+                    .targetNodeId(dto.getTargetNodeId())
+                    .status(CareerGoalStatus.PROPOSED)
+                    .motivation(dto.getMotivation())
+                    .targetDate(dto.getTargetDate())
+                    .createdBy(SecurityUtils.getCurrentUserId())
+                    .build();
 
-        EmployeeCareerGoal saved = goalRepository.save(goal);
-        publishChanged(saved);
+            EmployeeCareerGoal saved = goalRepository.save(goal);
+            publishChanged(saved);
 
-        return toResponse(saved);
+            return toResponse(saved);
+        });
     }
 
     public EmployeeCareerGoalResponseDto get(UUID goalId) {
@@ -121,13 +135,13 @@ public class CareerGoalService {
         return toResponse(goal);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public EmployeeCareerGoalResponseDto update(UUID goalId, EmployeeCareerGoalUpdateRequestDto dto) {
-        EmployeeCareerGoal goal = findGoalForUpdate(goalId);
+        EmployeeCareerGoal goal = findGoal(goalId);
         accessService.requireSelfOrManager(goal.getEmployeeId());
 
         if (dto.getExpectedVersion() == null || !dto.getExpectedVersion().equals(goal.getVersion())) {
-            throw new org.springframework.dao.OptimisticLockingFailureException(
+            throw new OptimisticLockingFailureException(
                     "Ожидаемая версия карьерной цели не совпадает с текущей"
             );
         }
@@ -155,24 +169,36 @@ public class CareerGoalService {
             employeeDirectory.requireGrade(targetGradeId);
         }
 
+        UUID nodeId = dto.getTargetNodeId() != null ? dto.getTargetNodeId() : goal.getTargetNodeId();
         if (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null) {
-            UUID nodeId = dto.getTargetNodeId() != null ? dto.getTargetNodeId() : goal.getTargetNodeId();
-            if (dto.getTargetNodeId() == null && (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null)) {
-                goal.setTargetNodeId(null);
+            if (dto.getTargetNodeId() == null) {
                 nodeId = null;
             }
             validateTargetNode(nodeId, targetPositionId, targetGradeId);
         }
 
-        CareerGoalStatus previousStatus = goal.getStatus();
+        final UUID persistNodeId = nodeId;
 
-        goalMapper.updateEntity(dto, goal);
-        goal.setStatus(previousStatus);
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            if (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null) {
+                if (dto.getTargetNodeId() == null) {
+                    goal.setTargetNodeId(null);
+                }
+            }
 
-        EmployeeCareerGoal saved = goalRepository.saveAndFlush(goal);
-        publishChanged(saved);
+            CareerGoalStatus previousStatus = goal.getStatus();
 
-        return toResponse(saved);
+            goalMapper.updateEntity(dto, goal);
+            goal.setStatus(previousStatus);
+            if (dto.getTargetPositionId() != null || dto.getTargetGradeId() != null) {
+                goal.setTargetNodeId(persistNodeId);
+            }
+
+            EmployeeCareerGoal saved = goalRepository.saveAndFlush(goal);
+            publishChanged(saved);
+
+            return toResponse(saved);
+        });
     }
 
     @Transactional
@@ -205,7 +231,7 @@ public class CareerGoalService {
         Long expectedVersion = dto == null ? null : dto.getExpectedVersion();
 
         if (expectedVersion == null || !expectedVersion.equals(goal.getVersion())) {
-            throw new org.springframework.dao.OptimisticLockingFailureException(
+            throw new OptimisticLockingFailureException(
                     "Ожидаемая версия карьерной цели не совпадает с текущей"
             );
         }
@@ -315,6 +341,7 @@ public class CareerGoalService {
 
     private EmployeeCareerGoal findGoal(UUID goalId) {
         return goalRepository.findById(goalId)
+                .or(() -> goalRepository.findByIdForUpdate(goalId))
                 .orElseThrow(() -> new CareerGoalNotFoundException(goalId));
     }
 

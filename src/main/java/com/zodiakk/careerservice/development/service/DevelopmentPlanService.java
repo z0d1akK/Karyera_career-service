@@ -1,5 +1,9 @@
 package com.zodiakk.careerservice.development.service;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import org.springframework.transaction.PlatformTransactionManager;
+
 import com.zodiakk.careerservice.career.repository.EmployeeCareerGoalRepository;
 import com.zodiakk.careerservice.common.constants.KafkaEventConstants;
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
@@ -55,17 +59,22 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -106,6 +115,21 @@ public class DevelopmentPlanService {
 
     private final ObjectMapper objectMapper;
 
+    private DevelopmentPlanService self = this;
+
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
+    @Autowired
+    @Lazy
+    void setSelf(DevelopmentPlanService self) {
+        this.self = self;
+    }
+
     public Page<DevelopmentPlanResponseDto> listByEmployee(
             UUID employeeId,
             DevelopmentPlanFilterDto filter,
@@ -117,14 +141,24 @@ public class DevelopmentPlanService {
                 filter == null ? new DevelopmentPlanFilterDto() : filter;
         effectiveFilter.setEmployeeId(employeeId);
 
-        return planRepository.findAll(
-                        DevelopmentPlanSpecification.filter(effectiveFilter),
-                        DevelopmentPlanPageableFactory.create(pageRequest)
-                )
-                .map(this::toResponse);
+        Page<DevelopmentPlan> page = planRepository.findAll(
+                DevelopmentPlanSpecification.filter(effectiveFilter),
+                DevelopmentPlanPageableFactory.create(pageRequest)
+        );
+
+        Map<UUID, List<DevelopmentActivity>> activitiesByPlan = loadActivitiesByPlan(page.getContent());
+        Map<UUID, List<ActivityEvidence>> evidenceByActivity = loadEvidenceByActivity(
+                activitiesByPlan.values().stream().flatMap(List::stream).toList()
+        );
+
+        return page.map(plan -> toResponse(
+                plan,
+                activitiesByPlan.getOrDefault(plan.getId(), List.of()),
+                evidenceByActivity
+        ));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto create(DevelopmentPlanCreateRequestDto dto) {
         accessService.requireManagerOrHr(dto.getEmployeeId());
 
@@ -140,35 +174,48 @@ public class DevelopmentPlanService {
 
         validateDates(dto.getStartDate(), dto.getTargetDate());
 
-        DevelopmentPlan plan = DevelopmentPlan.builder()
-                .employeeId(dto.getEmployeeId())
-                .careerGoalId(dto.getCareerGoalId())
-                .title(dto.getTitle())
-                .description(dto.getDescription())
-                .status(DevelopmentPlanStatus.DRAFT)
-                .startDate(dto.getStartDate())
-                .targetDate(dto.getTargetDate())
-                .build();
-
-        DevelopmentPlan saved = planRepository.save(plan);
-
         if (dto.getActivities() != null) {
             for (DevelopmentPlanActivityItemDto item : dto.getActivities()) {
-                createActivity(
-                        saved,
-                        item.getTitle(),
-                        item.getDescription(),
-                        item.getActivityType(),
-                        item.getSkillId(),
-                        item.getDueDate()
-                );
+                if (item.getSkillId() != null) {
+                    employeeDirectory.requireSkill(item.getSkillId());
+                }
             }
         }
 
-        return toResponse(saved);
+        UUID assignedBy = accessService.currentEmployeeId();
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentPlan plan = DevelopmentPlan.builder()
+                    .employeeId(dto.getEmployeeId())
+                    .careerGoalId(dto.getCareerGoalId())
+                    .title(dto.getTitle())
+                    .description(dto.getDescription())
+                    .status(DevelopmentPlanStatus.DRAFT)
+                    .startDate(dto.getStartDate())
+                    .targetDate(dto.getTargetDate())
+                    .build();
+
+            DevelopmentPlan saved = planRepository.save(plan);
+
+            if (dto.getActivities() != null) {
+                for (DevelopmentPlanActivityItemDto item : dto.getActivities()) {
+                    createActivity(
+                            saved,
+                            item.getTitle(),
+                            item.getDescription(),
+                            item.getActivityType(),
+                            item.getSkillId(),
+                            item.getDueDate(),
+                            assignedBy
+                    );
+                }
+            }
+
+            return toResponse(saved);
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto fromAssessment(UUID assessmentId) {
         InternalAssessmentDto assessment = analyticsAssessmentClient.get(assessmentId);
         if (assessment == null || assessment.employeeId() == null) {
@@ -176,9 +223,7 @@ public class DevelopmentPlanService {
         }
         accessService.requireManagerOrHr(assessment.employeeId());
 
-        InternalAssessmentDto.Recommendation latest = assessment.recommendations() == null || assessment.recommendations().isEmpty()
-                ? null
-                : assessment.recommendations().getFirst();
+        InternalAssessmentDto.Recommendation latest = selectCurrentRecommendation(assessment.recommendations());
         if (latest == null || latest.content() == null || latest.content().isBlank()) {
             throw new InvalidStateTransitionException("Нет AI-рекомендаций для черновика ИПР");
         }
@@ -193,9 +238,9 @@ public class DevelopmentPlanService {
                 .employeeId(assessment.employeeId())
                 .title("ИПР по результатам оценки")
                 .description("Черновик сформирован из AI-рекомендаций. Согласование остаётся ручным.")
-                .startDate(java.time.LocalDate.now())
-                .targetDate(java.time.LocalDate.now().plusMonths(6))
-                .activities(new java.util.ArrayList<>())
+                .startDate(LocalDate.now())
+                .targetDate(LocalDate.now().plusMonths(6))
+                .activities(new ArrayList<>())
                 .build();
 
         for (JsonNode item : items) {
@@ -204,11 +249,41 @@ public class DevelopmentPlanService {
                     .title(blankTo(item.path("title").asString(null), "Мероприятие развития"))
                     .description(item.path("description").asString(null))
                     .activityType(mapType(item.path("type").asString(null)))
-                    .dueDate(java.time.LocalDate.now().plusMonths(3))
+                    .dueDate(LocalDate.now().plusMonths(3))
                     .build());
         }
 
-        return create(dto);
+        return self.create(dto);
+    }
+
+    static InternalAssessmentDto.Recommendation selectCurrentRecommendation(
+            List<InternalAssessmentDto.Recommendation> recommendations
+    ) {
+        if (recommendations == null || recommendations.isEmpty()) {
+            return null;
+        }
+        for (InternalAssessmentDto.Recommendation item : recommendations) {
+            if (item == null || item.content() == null || item.content().isBlank()) {
+                continue;
+            }
+            String status = item.status() == null ? "" : item.status().trim().toUpperCase();
+            if ("COMPLETED".equals(status) || "FALLBACK".equals(status)) {
+                return item;
+            }
+        }
+        for (InternalAssessmentDto.Recommendation item : recommendations) {
+            if (item == null || item.content() == null || item.content().isBlank()) {
+                continue;
+            }
+            String status = item.status() == null ? "" : item.status().trim().toUpperCase();
+            if ("RUNNING".equals(status)) {
+                return item;
+            }
+        }
+        return recommendations.stream()
+                .filter(item -> item != null && item.content() != null && !item.content().isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     public List<DevelopmentPlanResponseDto> listInternal(UUID employeeId) {
@@ -252,6 +327,8 @@ public class DevelopmentPlanService {
         DevelopmentPlan plan = findPlanForUpdate(planId);
         accessService.requireManagerOrHr(plan.getEmployeeId());
 
+        requireVersion(plan.getVersion(), dto.getExpectedVersion());
+
         assertEditable(plan);
 
         if (dto.getCareerGoalId() != null) {
@@ -273,24 +350,35 @@ public class DevelopmentPlanService {
         return toResponse(planRepository.saveAndFlush(plan));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto submit(UUID planId, DevelopmentPlanSubmitRequestDto dto) {
-        DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireSelfOrManager(plan.getEmployeeId());
+        DevelopmentPlan preview = findPlan(planId);
+        accessService.requireSelfOrManager(preview.getEmployeeId());
 
-        checkVersion(plan.getVersion(), dto.getExpectedVersion());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentPlan plan = findPlanForUpdate(planId);
 
-        requirePlanTransition(plan, DevelopmentPlanStatus.SUBMITTED);
+            requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        plan.setStatus(DevelopmentPlanStatus.SUBMITTED);
+            requirePlanTransition(plan, DevelopmentPlanStatus.SUBMITTED);
 
-        return toResponse(planRepository.saveAndFlush(plan));
+            plan.setStatus(DevelopmentPlanStatus.SUBMITTED);
+
+            return toResponse(planRepository.saveAndFlush(plan));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto approve(UUID planId, DevelopmentPlanReviewRequestDto dto) {
+        DevelopmentPlan preview = findPlan(planId);
+        accessService.requireManagerOrHr(preview.getEmployeeId());
+        UUID approver = accessService.currentEmployeeId();
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> approveLocked(planId, dto, approver));
+    }
+
+    private DevelopmentPlanResponseDto approveLocked(UUID planId, DevelopmentPlanReviewRequestDto dto, UUID approver) {
         DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireManagerOrHr(plan.getEmployeeId());
 
         requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
@@ -303,12 +391,12 @@ public class DevelopmentPlanService {
         OffsetDateTime now = OffsetDateTime.now();
 
         plan.setStatus(DevelopmentPlanStatus.ACTIVE);
-        plan.setApprovedBy(accessService.currentEmployeeId());
+        plan.setApprovedBy(approver);
         plan.setApprovedAt(now);
 
         startPlannedActivities(planId);
 
-        saveReview(planId, PlanReviewDecision.APPROVED, dto.getComment(), now);
+        saveReview(planId, PlanReviewDecision.APPROVED, dto.getComment(), now, approver);
 
         DevelopmentPlan saved = planRepository.saveAndFlush(plan);
 
@@ -327,26 +415,35 @@ public class DevelopmentPlanService {
         return toResponse(saved);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto requestChanges(UUID planId, DevelopmentPlanReviewRequestDto dto) {
-        DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireManagerOrHr(plan.getEmployeeId());
+        DevelopmentPlan preview = findPlan(planId);
+        accessService.requireManagerOrHr(preview.getEmployeeId());
+        UUID reviewer = accessService.currentEmployeeId();
 
-        checkVersion(plan.getVersion(), dto.getExpectedVersion());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+        DevelopmentPlan plan = findPlanForUpdate(planId);
+
+        requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
         requirePlanTransition(plan, DevelopmentPlanStatus.CHANGES_REQUESTED);
 
         plan.setStatus(DevelopmentPlanStatus.CHANGES_REQUESTED);
 
-        saveReview(planId, PlanReviewDecision.CHANGES_REQUESTED, dto.getComment(), OffsetDateTime.now());
+        saveReview(planId, PlanReviewDecision.CHANGES_REQUESTED, dto.getComment(), OffsetDateTime.now(), reviewer);
 
         return toResponse(planRepository.saveAndFlush(plan));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto complete(UUID planId, DevelopmentPlanCompletionRequestDto dto) {
+        DevelopmentPlan preview = findPlan(planId);
+        accessService.requireManagerOrHr(preview.getEmployeeId());
+        UUID reviewer = accessService.currentEmployeeId();
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
         DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireManagerOrHr(plan.getEmployeeId());
 
         requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
@@ -366,23 +463,28 @@ public class DevelopmentPlanService {
 
         plan.setStatus(DevelopmentPlanStatus.COMPLETED);
 
-        saveReview(planId, PlanReviewDecision.COMPLETION_CONFIRMED, dto.getComment(), OffsetDateTime.now());
+        saveReview(planId, PlanReviewDecision.COMPLETION_CONFIRMED, dto.getComment(), OffsetDateTime.now(), reviewer);
 
         return toResponse(planRepository.saveAndFlush(plan));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentPlanResponseDto cancel(UUID planId, DevelopmentPlanCompletionRequestDto dto) {
-        DevelopmentPlan plan = findPlanForUpdate(planId);
-        accessService.requireSelfOrManager(plan.getEmployeeId());
+        DevelopmentPlan preview = findPlan(planId);
+        accessService.requireSelfOrManager(preview.getEmployeeId());
 
-        requireVersion(plan.getVersion(), dto.getExpectedVersion());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentPlan plan = findPlanForUpdate(planId);
 
-        requirePlanTransition(plan, DevelopmentPlanStatus.CANCELLED);
+            requireVersion(plan.getVersion(), dto.getExpectedVersion());
 
-        plan.setStatus(DevelopmentPlanStatus.CANCELLED);
+            requirePlanTransition(plan, DevelopmentPlanStatus.CANCELLED);
 
-        return toResponse(planRepository.saveAndFlush(plan));
+            plan.setStatus(DevelopmentPlanStatus.CANCELLED);
+
+            return toResponse(planRepository.saveAndFlush(plan));
+        });
     }
 
     public List<PlanReviewResponseDto> reviews(UUID planId) {
@@ -395,28 +497,38 @@ public class DevelopmentPlanService {
                 .toList();
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentActivityResponseDto addActivity(UUID planId, DevelopmentActivityCreateRequestDto dto) {
-        DevelopmentPlan plan = findPlanForUpdate(planId);
+        DevelopmentPlan plan = findPlan(planId);
         accessService.requireSelfOrManager(plan.getEmployeeId());
 
         assertActivitiesAddable(plan);
+        if (dto.getSkillId() != null) {
+            employeeDirectory.requireSkill(dto.getSkillId());
+        }
 
-        DevelopmentActivity activity = createActivity(
-                plan,
-                dto.getTitle(),
-                dto.getDescription(),
-                dto.getActivityType(),
-                dto.getSkillId(),
-                dto.getDueDate()
-        );
+        UUID assignedBy = accessService.currentEmployeeId();
 
-        return toResponse(activity);
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentPlan locked = findPlanForUpdate(planId);
+            assertActivitiesAddable(locked);
+            DevelopmentActivity activity = createActivity(
+                    locked,
+                    dto.getTitle(),
+                    dto.getDescription(),
+                    dto.getActivityType(),
+                    dto.getSkillId(),
+                    dto.getDueDate(),
+                    assignedBy
+            );
+
+            return toResponse(activity);
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentActivityResponseDto updateActivity(UUID activityId, DevelopmentActivityUpdateRequestDto dto) {
-        DevelopmentActivity activity = findActivityForUpdate(activityId);
+        DevelopmentActivity activity = findActivity(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
         accessService.requireSelfOrManager(plan.getEmployeeId());
         requireVersion(activity.getVersion(), dto.getExpectedVersion());
@@ -442,53 +554,65 @@ public class DevelopmentPlanService {
             employeeDirectory.requireSkill(dto.getSkillId());
         }
 
-        DevelopmentActivityStatus previousStatus = activity.getStatus();
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentActivityStatus previousStatus = activity.getStatus();
 
-        activityMapper.updateEntity(dto, activity);
-        activity.setStatus(previousStatus);
+            activityMapper.updateEntity(dto, activity);
+            activity.setStatus(previousStatus);
 
-        return toResponse(activityRepository.saveAndFlush(activity));
+            return toResponse(activityRepository.saveAndFlush(activity));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentActivityResponseDto submitActivity(
             UUID activityId,
             DevelopmentActivitySubmitRequestDto dto
     ) {
-        DevelopmentActivity activity = findActivityForUpdate(activityId);
-        DevelopmentPlan plan = findPlan(activity.getPlanId());
-        accessService.requireSelfOrManager(plan.getEmployeeId());
+        DevelopmentActivity preview = findActivity(activityId);
+        DevelopmentPlan planPreview = findPlan(preview.getPlanId());
+        accessService.requireSelfOrManager(planPreview.getEmployeeId());
 
-        checkVersion(activity.getVersion(), dto.getExpectedVersion());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentActivity activity = findActivityForUpdate(activityId);
+            DevelopmentPlan plan = findPlan(activity.getPlanId());
 
-        if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
-            throw new InvalidStateTransitionException(
-                    "Заявить о выполнении мероприятия можно только в активном плане развития"
-            );
-        }
+            requireVersion(activity.getVersion(), dto.getExpectedVersion());
 
-        requireActivityTransition(activity, DevelopmentActivityStatus.SUBMITTED);
+            if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
+                throw new InvalidStateTransitionException(
+                        "Заявить о выполнении мероприятия можно только в активном плане развития"
+                );
+            }
 
-        activity.setStatus(DevelopmentActivityStatus.SUBMITTED);
+            requireActivityTransition(activity, DevelopmentActivityStatus.SUBMITTED);
 
-        return toResponse(activityRepository.saveAndFlush(activity));
+            activity.setStatus(DevelopmentActivityStatus.SUBMITTED);
+
+            return toResponse(activityRepository.saveAndFlush(activity));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentActivityResponseDto verifyActivity(
             UUID activityId,
             DevelopmentActivityVerificationRequestDto dto
     ) {
+        DevelopmentActivity preview = findActivity(activityId);
+        DevelopmentPlan planPreview = findPlan(preview.getPlanId());
+        accessService.requireManagerOrHr(planPreview.getEmployeeId());
+        UUID verifier = accessService.currentEmployeeId();
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
         DevelopmentActivity activity = findActivityForUpdate(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
-        accessService.requireManagerOrHr(plan.getEmployeeId());
         if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
             throw new InvalidStateTransitionException(
                     "Подтвердить мероприятие можно только в активном плане развития"
             );
         }
 
-        checkVersion(activity.getVersion(), dto.getExpectedVersion());
+        requireVersion(activity.getVersion(), dto.getExpectedVersion());
 
         requireActivityTransition(activity, DevelopmentActivityStatus.COMPLETED);
 
@@ -497,7 +621,7 @@ public class DevelopmentPlanService {
         activity.setStatus(DevelopmentActivityStatus.COMPLETED);
         activity.setCompletedAt(now);
 
-        verifyEvidence(activityId, EvidenceVerificationStatus.VERIFIED, now);
+        verifyEvidence(activityId, EvidenceVerificationStatus.VERIFIED, now, verifier);
 
         DevelopmentActivity saved = activityRepository.saveAndFlush(activity);
 
@@ -516,36 +640,43 @@ public class DevelopmentPlanService {
         );
 
         return toResponse(saved);
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public DevelopmentActivityResponseDto rejectActivity(
             UUID activityId,
             DevelopmentActivityVerificationRequestDto dto
     ) {
+        DevelopmentActivity preview = findActivity(activityId);
+        DevelopmentPlan planPreview = findPlan(preview.getPlanId());
+        accessService.requireManagerOrHr(planPreview.getEmployeeId());
+        UUID verifier = accessService.currentEmployeeId();
+
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
         DevelopmentActivity activity = findActivityForUpdate(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
-        accessService.requireManagerOrHr(plan.getEmployeeId());
         if (plan.getStatus() != DevelopmentPlanStatus.ACTIVE) {
             throw new InvalidStateTransitionException(
                     "Отклонить мероприятие можно только в активном плане развития"
             );
         }
 
-        checkVersion(activity.getVersion(), dto.getExpectedVersion());
+        requireVersion(activity.getVersion(), dto.getExpectedVersion());
 
         requireActivityTransition(activity, DevelopmentActivityStatus.REJECTED);
 
         activity.setStatus(DevelopmentActivityStatus.REJECTED);
 
-        verifyEvidence(activityId, EvidenceVerificationStatus.REJECTED, OffsetDateTime.now());
+        verifyEvidence(activityId, EvidenceVerificationStatus.REJECTED, OffsetDateTime.now(), verifier);
 
         return toResponse(activityRepository.saveAndFlush(activity));
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ActivityEvidenceResponseDto addEvidence(UUID activityId, ActivityEvidenceCreateRequestDto dto) {
-        DevelopmentActivity activity = findActivityForUpdate(activityId);
+        DevelopmentActivity activity = findActivity(activityId);
         DevelopmentPlan plan = findPlan(activity.getPlanId());
         accessService.requireSelfOrManager(plan.getEmployeeId());
 
@@ -558,16 +689,26 @@ public class DevelopmentPlanService {
 
         validatePracticalEvidence(dto, plan.getEmployeeId());
 
-        ActivityEvidence evidence = ActivityEvidence.builder()
-                .activityId(activityId)
-                .evidenceType(dto.getEvidenceType())
-                .externalEntityId(dto.getExternalEntityId())
-                .externalUrl(dto.getExternalUrl())
-                .description(dto.getDescription())
-                .verificationStatus(EvidenceVerificationStatus.PENDING)
-                .build();
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            DevelopmentActivity locked = findActivityForUpdate(activityId);
+            if (locked.getStatus() == DevelopmentActivityStatus.COMPLETED
+                    || locked.getStatus() == DevelopmentActivityStatus.CANCELLED) {
+                throw new InvalidStateTransitionException(
+                        "Нельзя добавить подтверждение к завершённому или отменённому мероприятию"
+                );
+            }
 
-        return evidenceMapper.toResponseDto(evidenceRepository.save(evidence));
+            ActivityEvidence evidence = ActivityEvidence.builder()
+                    .activityId(activityId)
+                    .evidenceType(dto.getEvidenceType())
+                    .externalEntityId(dto.getExternalEntityId())
+                    .externalUrl(dto.getExternalUrl())
+                    .description(dto.getDescription())
+                    .verificationStatus(EvidenceVerificationStatus.PENDING)
+                    .build();
+
+            return evidenceMapper.toResponseDto(evidenceRepository.save(evidence));
+        });
     }
 
     public DevelopmentProgressResponseDto progress(UUID employeeId) {
@@ -613,12 +754,9 @@ public class DevelopmentPlanService {
             String description,
             com.zodiakk.careerservice.common.enums.DevelopmentActivityType type,
             UUID skillId,
-            java.time.LocalDate dueDate
+            LocalDate dueDate,
+            UUID assignedBy
     ) {
-        if (skillId != null) {
-            employeeDirectory.requireSkill(skillId);
-        }
-
         DevelopmentActivity activity = DevelopmentActivity.builder()
                 .planId(plan.getId())
                 .skillId(skillId)
@@ -627,7 +765,7 @@ public class DevelopmentPlanService {
                 .activityType(type)
                 .status(DevelopmentActivityStatus.PLANNED)
                 .dueDate(dueDate)
-                .assignedBy(accessService.currentEmployeeId())
+                .assignedBy(assignedBy)
                 .build();
 
         return activityRepository.save(activity);
@@ -669,10 +807,8 @@ public class DevelopmentPlanService {
         }
     }
 
-    private void verifyEvidence(UUID activityId, EvidenceVerificationStatus status, OffsetDateTime now) {
+    private void verifyEvidence(UUID activityId, EvidenceVerificationStatus status, OffsetDateTime now, UUID verifier) {
         List<ActivityEvidence> evidence = evidenceRepository.findAllByActivityId(activityId);
-
-        UUID verifier = accessService.currentEmployeeId();
 
         for (ActivityEvidence item : evidence) {
             item.setVerificationStatus(status);
@@ -683,10 +819,10 @@ public class DevelopmentPlanService {
         evidenceRepository.saveAll(evidence);
     }
 
-    private void saveReview(UUID planId, PlanReviewDecision decision, String comment, OffsetDateTime now) {
+    private void saveReview(UUID planId, PlanReviewDecision decision, String comment, OffsetDateTime now, UUID reviewerEmployeeId) {
         PlanReview review = PlanReview.builder()
                 .planId(planId)
-                .reviewerEmployeeId(accessService.currentEmployeeId())
+                .reviewerEmployeeId(reviewerEmployeeId)
                 .decision(decision)
                 .comment(comment)
                 .reviewedAt(now)
@@ -696,10 +832,18 @@ public class DevelopmentPlanService {
     }
 
     public DevelopmentPlanResponseDto toResponse(DevelopmentPlan plan) {
-        DevelopmentPlanResponseDto response = planMapper.toResponseDto(plan);
-
         List<DevelopmentActivity> activities =
                 activityRepository.findAllByPlanIdOrderByDueDateAsc(plan.getId());
+        Map<UUID, List<ActivityEvidence>> evidenceByActivity = loadEvidenceByActivity(activities);
+        return toResponse(plan, activities, evidenceByActivity);
+    }
+
+    private DevelopmentPlanResponseDto toResponse(
+            DevelopmentPlan plan,
+            List<DevelopmentActivity> activities,
+            Map<UUID, List<ActivityEvidence>> evidenceByActivity
+    ) {
+        DevelopmentPlanResponseDto response = planMapper.toResponseDto(plan);
 
         long total = activities.stream()
                 .filter(activity -> activity.getStatus() != DevelopmentActivityStatus.CANCELLED)
@@ -712,22 +856,45 @@ public class DevelopmentPlanService {
         response.setTotalActivities(total);
         response.setCompletedActivities(completed);
         response.setProgressPercent(percent(completed, total));
-        response.setActivities(activities.stream().map(this::toResponse).toList());
+        response.setActivities(activities.stream()
+                .map(activity -> toResponse(activity, evidenceByActivity.getOrDefault(activity.getId(), List.of())))
+                .toList());
 
         return response;
     }
 
     private DevelopmentActivityResponseDto toResponse(DevelopmentActivity activity) {
-        DevelopmentActivityResponseDto response = activityMapper.toResponseDto(activity);
-
-        response.setEvidence(
+        return toResponse(
+                activity,
                 evidenceRepository.findAllByActivityId(activity.getId())
-                        .stream()
-                        .map(evidenceMapper::toResponseDto)
-                        .toList()
         );
+    }
 
+    private DevelopmentActivityResponseDto toResponse(
+            DevelopmentActivity activity,
+            List<ActivityEvidence> evidence
+    ) {
+        DevelopmentActivityResponseDto response = activityMapper.toResponseDto(activity);
+        response.setEvidence(evidence.stream().map(evidenceMapper::toResponseDto).toList());
         return response;
+    }
+
+    private Map<UUID, List<DevelopmentActivity>> loadActivitiesByPlan(List<DevelopmentPlan> plans) {
+        List<UUID> planIds = plans.stream().map(DevelopmentPlan::getId).toList();
+        if (planIds.isEmpty()) {
+            return Map.of();
+        }
+        return activityRepository.findAllByPlanIdInOrderByDueDateAsc(planIds).stream()
+                .collect(Collectors.groupingBy(DevelopmentActivity::getPlanId));
+    }
+
+    private Map<UUID, List<ActivityEvidence>> loadEvidenceByActivity(List<DevelopmentActivity> activities) {
+        List<UUID> activityIds = activities.stream().map(DevelopmentActivity::getId).toList();
+        if (activityIds.isEmpty()) {
+            return Map.of();
+        }
+        return evidenceRepository.findAllByActivityIdIn(activityIds).stream()
+                .collect(Collectors.groupingBy(ActivityEvidence::getActivityId));
     }
 
     private int percent(long completed, long total) {
@@ -746,7 +913,7 @@ public class DevelopmentPlanService {
                 ));
     }
 
-    private void validateDates(java.time.LocalDate start, java.time.LocalDate target) {
+    private void validateDates(LocalDate start, LocalDate target) {
         if (start != null && target != null && target.isBefore(start)) {
             throw new InvalidStateTransitionException(
                     "Целевая дата плана развития не может быть раньше даты начала"
@@ -836,14 +1003,6 @@ public class DevelopmentPlanService {
         }
     }
 
-    private void checkVersion(Long actualVersion, Long expectedVersion) {
-        if (expectedVersion != null && !expectedVersion.equals(actualVersion)) {
-            throw new OptimisticLockingFailureException(
-                    "Ожидаемая версия не совпадает с текущей"
-            );
-        }
-    }
-
     private void requireVersion(Long actualVersion, Long expectedVersion) {
         if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
             throw new OptimisticLockingFailureException(
@@ -853,8 +1012,27 @@ public class DevelopmentPlanService {
     }
 
     private DevelopmentPlan findPlan(UUID planId) {
-        return planRepository.findById(planId)
-                .orElseThrow(() -> DevelopmentPlanNotFoundException.plan(planId));
+        Optional<DevelopmentPlan> byId = planRepository.findById(planId);
+        if (byId != null && byId.isPresent()) {
+            return byId.get();
+        }
+        Optional<DevelopmentPlan> locked = planRepository.findByIdForUpdate(planId);
+        if (locked != null && locked.isPresent()) {
+            return locked.get();
+        }
+        throw DevelopmentPlanNotFoundException.plan(planId);
+    }
+
+    private DevelopmentActivity findActivity(UUID activityId) {
+        Optional<DevelopmentActivity> byId = activityRepository.findById(activityId);
+        if (byId != null && byId.isPresent()) {
+            return byId.get();
+        }
+        Optional<DevelopmentActivity> locked = activityRepository.findByIdForUpdate(activityId);
+        if (locked != null && locked.isPresent()) {
+            return locked.get();
+        }
+        throw DevelopmentPlanNotFoundException.activity(activityId);
     }
 
     private DevelopmentPlan findPlanForUpdate(UUID planId) {

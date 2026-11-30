@@ -30,4 +30,7 @@ public class CareerTrackUpdateRequestDto {
 
     @Schema(description = "Status")
     private CareerTrackStatus status;
+
+    @Schema(description = "Row version from the last read")
+    private Long expectedVersion;
 }

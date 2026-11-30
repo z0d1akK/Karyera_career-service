@@ -1,5 +1,11 @@
 package com.zodiakk.careerservice.talent.service;
 
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.stream.Collectors;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.PlatformTransactionManager;
+
 import com.zodiakk.careerservice.career.service.PositionRequirementService;
 import com.zodiakk.careerservice.common.constants.KafkaEventConstants;
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
@@ -51,9 +57,12 @@ import com.zodiakk.careerservice.talent.repository.specification.talentReserve.T
 import com.zodiakk.careerservice.talent.repository.specification.talentReserve.TalentReserveSpecification;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
@@ -62,7 +71,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -91,6 +99,13 @@ public class TalentReserveService {
 
     private final EmployeeDirectoryService employeeDirectory;
 
+    private PlatformTransactionManager transactionManager;
+
+    @Autowired(required = false)
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.transactionManager = transactionManager;
+    }
+
     private final PositionRequirementService requirementService;
 
     private final AnalyticsIntegrationService analyticsIntegrationService;
@@ -99,20 +114,41 @@ public class TalentReserveService {
 
     private final CareerAccessService accessService;
 
+    private TalentReserveService self = this;
+
+    @Autowired
+    @Lazy
+    void setSelf(TalentReserveService self) {
+        this.self = self;
+    }
+
     public Page<TalentReserveResponseDto> list(
             TalentReserveFilterDto filter,
             PageRequestDto pageRequest
     ) {
         accessService.requireManagerOrAbove();
 
-        return reserveRepository.findAll(
-                        TalentReserveSpecification.filter(filter),
-                        TalentReservePageableFactory.create(pageRequest)
-                )
-                .map(this::toResponse);
+        Page<TalentReserve> page = reserveRepository.findAll(
+                TalentReserveSpecification.filter(filter),
+                TalentReservePageableFactory.create(pageRequest)
+        );
+
+        List<UUID> reserveIds = page.getContent().stream().map(TalentReserve::getId).toList();
+        Map<UUID, Long> counts = new HashMap<>();
+        if (!reserveIds.isEmpty()) {
+            for (Object[] row : candidateRepository.countGroupedByReserveId(reserveIds)) {
+                counts.put((UUID) row[0], ((Number) row[1]).longValue());
+            }
+        }
+
+        return page.map(reserve -> {
+            TalentReserveResponseDto response = reserveMapper.toResponseDto(reserve);
+            response.setCandidateCount(counts.getOrDefault(reserve.getId(), 0L));
+            return response;
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TalentReserveResponseDto create(TalentReserveCreateRequestDto dto) {
         accessService.requireHrOrAdmin();
 
@@ -121,12 +157,14 @@ public class TalentReserveService {
 
         validateEffectivePeriod(dto.getEffectiveFrom(), dto.getEffectiveTo());
 
-        TalentReserve reserve = reserveMapper.toEntity(dto);
-        reserve.setName(dto.getName().trim());
-        reserve.setStatus(TalentReserveStatus.DRAFT);
-        reserve.setCreatedBy(accessService.currentUserId());
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            TalentReserve reserve = reserveMapper.toEntity(dto);
+            reserve.setName(dto.getName().trim());
+            reserve.setStatus(TalentReserveStatus.DRAFT);
+            reserve.setCreatedBy(accessService.currentUserId());
 
-        return toResponse(reserveRepository.saveAndFlush(reserve));
+            return toResponse(reserveRepository.saveAndFlush(reserve));
+        });
     }
 
     public TalentReserveResponseDto get(UUID reserveId) {
@@ -135,11 +173,11 @@ public class TalentReserveService {
         return toResponse(findReserve(reserveId));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TalentReserveResponseDto update(UUID reserveId, TalentReserveUpdateRequestDto dto) {
         accessService.requireHrOrAdmin();
 
-        TalentReserve reserve = findReserveForUpdate(reserveId);
+        TalentReserve reserve = findReserve(reserveId);
 
         if (reserve.getStatus() == TalentReserveStatus.CLOSED
                 || reserve.getStatus() == TalentReserveStatus.ARCHIVED) {
@@ -150,6 +188,8 @@ public class TalentReserveService {
             );
         }
 
+        requireVersion(reserve.getVersion(), dto == null ? null : dto.getExpectedVersion());
+
         if (dto.getTargetPositionId() != null) {
             employeeDirectory.requirePosition(dto.getTargetPositionId());
         }
@@ -158,6 +198,7 @@ public class TalentReserveService {
             employeeDirectory.requireGrade(dto.getTargetGradeId());
         }
 
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
         TalentReserveStatus previousStatus = reserve.getStatus();
 
         reserveMapper.updateEntity(dto, reserve);
@@ -170,6 +211,7 @@ public class TalentReserveService {
         validateEffectivePeriod(reserve.getEffectiveFrom(), reserve.getEffectiveTo());
 
         return toResponse(reserveRepository.saveAndFlush(reserve));
+        });
     }
 
     @Transactional
@@ -227,27 +269,41 @@ public class TalentReserveService {
                 filter == null ? new ReserveCandidateFilterDto() : filter;
         effectiveFilter.setReserveId(reserveId);
 
-        return candidateRepository.findAll(
-                        ReserveCandidateSpecification.filter(effectiveFilter),
-                        ReserveCandidatePageableFactory.create(pageRequest)
-                )
-                .map(this::toResponse);
+        Page<ReserveCandidate> page = candidateRepository.findAll(
+                ReserveCandidateSpecification.filter(effectiveFilter),
+                ReserveCandidatePageableFactory.create(pageRequest)
+        );
+
+        List<UUID> candidateIds = page.getContent().stream().map(ReserveCandidate::getId).toList();
+        Map<UUID, List<ReserveDecision>> decisionsByCandidate = candidateIds.isEmpty()
+                ? Map.of()
+                : decisionRepository.findAllByCandidateIdInOrderByDecidedAtDesc(candidateIds).stream()
+                        .collect(Collectors.groupingBy(ReserveDecision::getCandidateId));
+
+        return page.map(candidate -> {
+            ReserveCandidateResponseDto response = candidateMapper.toResponseDto(candidate);
+            response.setDecisions(
+                    decisionsByCandidate.getOrDefault(candidate.getId(), List.of()).stream()
+                            .map(decisionMapper::toResponseDto)
+                            .toList()
+            );
+            return response;
+        });
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ReserveCandidateResponseDto nominate(
             UUID reserveId,
             ReserveCandidateNominationRequestDto dto
     ) {
         accessService.requireHrOrAdmin();
 
-        TalentReserve reserve = findReserveForUpdate(reserveId);
-
-        if (reserve.getStatus() != TalentReserveStatus.DRAFT
-                && reserve.getStatus() != TalentReserveStatus.ACTIVE) {
+        TalentReserve existing = findReserve(reserveId);
+        if (existing.getStatus() != TalentReserveStatus.DRAFT
+                && existing.getStatus() != TalentReserveStatus.ACTIVE) {
             throw new InvalidStateTransitionException(
                     "Номинация в кадровый резерв",
-                    reserve.getStatus().name(),
+                    existing.getStatus().name(),
                     "номинация"
             );
         }
@@ -260,25 +316,40 @@ public class TalentReserveService {
             );
         }
 
-        if (candidateRepository.existsByReserveIdAndEmployeeIdAndStatusIn(
-                reserveId,
-                dto.getEmployeeId(),
-                ACTIVE_CANDIDATE_STATUSES
-        )) {
-            throw DuplicateResourceException.reserveCandidate();
-        }
+        UUID nominatedBy = accessService.currentEmployeeId();
 
-        ReserveCandidate candidate = ReserveCandidate.builder()
-                .reserveId(reserveId)
-                .employeeId(dto.getEmployeeId())
-                .assessmentId(dto.getAssessmentId())
-                .status(ReserveCandidateStatus.NOMINATED)
-                .nominatedBy(accessService.currentEmployeeId())
-                .nominatedAt(OffsetDateTime.now(ZoneOffset.UTC))
-                .comment(dto.getComment())
-                .build();
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
+            TalentReserve reserve = findReserveForUpdate(reserveId);
 
-        return toResponse(candidateRepository.save(candidate));
+            if (reserve.getStatus() != TalentReserveStatus.DRAFT
+                    && reserve.getStatus() != TalentReserveStatus.ACTIVE) {
+                throw new InvalidStateTransitionException(
+                        "Номинация в кадровый резерв",
+                        reserve.getStatus().name(),
+                        "номинация"
+                );
+            }
+
+            if (candidateRepository.existsByReserveIdAndEmployeeIdAndStatusIn(
+                    reserveId,
+                    dto.getEmployeeId(),
+                    ACTIVE_CANDIDATE_STATUSES
+            )) {
+                throw DuplicateResourceException.reserveCandidate();
+            }
+
+            ReserveCandidate candidate = ReserveCandidate.builder()
+                    .reserveId(reserveId)
+                    .employeeId(dto.getEmployeeId())
+                    .assessmentId(dto.getAssessmentId())
+                    .status(ReserveCandidateStatus.NOMINATED)
+                    .nominatedBy(nominatedBy)
+                    .nominatedAt(OffsetDateTime.now(ZoneOffset.UTC))
+                    .comment(dto.getComment())
+                    .build();
+
+            return toResponse(candidateRepository.save(candidate));
+        });
     }
 
     public ReserveCandidateResponseDto getCandidate(UUID candidateId) {
@@ -287,13 +358,15 @@ public class TalentReserveService {
         return toResponse(findCandidate(candidateId));
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ReserveDecisionResponseDto decide(
             UUID candidateId,
             ReserveCandidateDecisionCreateRequestDto dto
     ) {
         accessService.requireHrOrAdmin();
+        UUID decidedBy = accessService.currentEmployeeId();
 
+        return com.zodiakk.careerservice.common.tx.WriteTransactions.execute(transactionManager, () -> {
         ReserveCandidate snapshot = findCandidate(candidateId);
         TalentReserve reserve = findReserveForUpdate(snapshot.getReserveId());
         ReserveCandidate candidate = findCandidateForUpdate(candidateId);
@@ -307,7 +380,7 @@ public class TalentReserveService {
             );
         }
 
-        checkVersion(candidate.getVersion(), dto.getExpectedVersion());
+        requireVersion(candidate.getVersion(), dto.getExpectedVersion());
 
         if (!canApplyDecision(candidate.getStatus(), dto.getDecision())) {
             throw new InvalidStateTransitionException(
@@ -318,7 +391,6 @@ public class TalentReserveService {
         }
 
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        UUID decidedBy = accessService.currentEmployeeId();
 
         ReserveDecision decision = ReserveDecision.builder()
                 .candidateId(candidateId)
@@ -371,6 +443,7 @@ public class TalentReserveService {
         }
 
         return decisionMapper.toResponseDto(savedDecision);
+        });
     }
 
     public Page<ReserveDecisionResponseDto> decisions(
@@ -392,12 +465,12 @@ public class TalentReserveService {
                 .map(decisionMapper::toResponseDto);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TalentScreeningStartResponseDto startScreening(UUID reserveId) {
         return startScreening(reserveId, null);
     }
 
-    @Transactional
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public TalentScreeningStartResponseDto startScreening(
             UUID reserveId,
             ScreeningStartRequestDto.CandidateSelection selection
@@ -424,6 +497,17 @@ public class TalentReserveService {
                 )
         );
 
+        return self.persistScreeningStart(reserveId, response);
+    }
+
+    @Transactional
+    public TalentScreeningStartResponseDto persistScreeningStart(
+            UUID reserveId,
+            ScreeningStartResponseDto response
+    ) {
+        TalentReserve reserve = findReserveForUpdate(reserveId);
+        assertReserveActiveForScreening(reserve);
+
         UUID jobId = response == null ? null : response.jobId();
         reserve.setLastScreeningJobId(jobId);
         reserve.setLastScreeningStatus(response == null ? null : response.status());
@@ -442,7 +526,7 @@ public class TalentReserveService {
         TalentReserve reserve = findReserve(reserveId);
 
         if (jobId == null || !jobId.equals(reserve.getLastScreeningJobId())) {
-            throw new org.springframework.security.access.AccessDeniedException(ErrorMessages.ACCESS_DENIED);
+            throw new AccessDeniedException(ErrorMessages.ACCESS_DENIED);
         }
 
         TalentScreeningDto screening = analyticsIntegrationService.getScreening(jobId);
@@ -606,7 +690,7 @@ public class TalentReserveService {
         return reference == null ? id.toString() : reference.name();
     }
 
-    private void validateEffectivePeriod(java.time.LocalDate from, java.time.LocalDate to) {
+    private void validateEffectivePeriod(LocalDate from, LocalDate to) {
         if (from != null && to != null && to.isBefore(from)) {
             throw new InvalidStateTransitionException(
                     "Дата окончания действия кадрового резерва не может быть раньше даты начала"
@@ -638,16 +722,11 @@ public class TalentReserveService {
         };
     }
 
-    private void checkVersion(Long actualVersion, Long expectedVersion) {
-        if (expectedVersion != null && !Objects.equals(expectedVersion, actualVersion)) {
-            throw new OptimisticLockingFailureException(
-                    "Ожидаемая версия не совпадает с текущей"
-            );
-        }
-    }
-
     private void requireVersion(Long actualVersion, Long expectedVersion) {
-        if (expectedVersion == null || !expectedVersion.equals(actualVersion)) {
+        if (expectedVersion == null) {
+            throw new IllegalArgumentException("expectedVersion is required");
+        }
+        if (!expectedVersion.equals(actualVersion)) {
             throw new OptimisticLockingFailureException(
                     "Ожидаемая версия не совпадает с текущей"
             );
@@ -694,8 +773,15 @@ public class TalentReserveService {
     }
 
     private TalentReserve findReserve(UUID reserveId) {
-        return reserveRepository.findById(reserveId)
-                .orElseThrow(() -> TalentReserveNotFoundException.reserve(reserveId));
+        java.util.Optional<TalentReserve> byId = reserveRepository.findById(reserveId);
+        if (byId != null && byId.isPresent()) {
+            return byId.get();
+        }
+        java.util.Optional<TalentReserve> locked = reserveRepository.findByIdForUpdate(reserveId);
+        if (locked != null && locked.isPresent()) {
+            return locked.get();
+        }
+        throw TalentReserveNotFoundException.reserve(reserveId);
     }
 
     private TalentReserve findReserveForUpdate(UUID reserveId) {

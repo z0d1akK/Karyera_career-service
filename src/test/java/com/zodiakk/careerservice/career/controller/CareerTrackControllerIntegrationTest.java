@@ -68,6 +68,7 @@ class CareerTrackControllerIntegrationTest extends AbstractIntegrationTest {
                                 .name("Backend Engineering")
                                 .description("Updated backend track")
                                 .type(CareerTrackType.VERTICAL)
+                                .expectedVersion(created.get("version").asLong())
                                 .build())))
                 .andExpect(status().isOk()));
 

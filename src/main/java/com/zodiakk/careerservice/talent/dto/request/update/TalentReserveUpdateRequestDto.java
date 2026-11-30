@@ -38,4 +38,7 @@ public class TalentReserveUpdateRequestDto {
 
     @Schema(description = "Effective to")
     private LocalDate effectiveTo;
+
+    @Schema(description = "Row version from the last read")
+    private Long expectedVersion;
 }

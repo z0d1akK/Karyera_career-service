@@ -1,6 +1,5 @@
 package com.zodiakk.careerservice.development.repository;
 
-import com.zodiakk.careerservice.common.enums.*;
 import com.zodiakk.careerservice.development.entity.DevelopmentActivity;
 
 import jakarta.persistence.LockModeType;
@@ -15,13 +14,9 @@ public interface DevelopmentActivityRepository extends JpaRepository<Development
 
     List<DevelopmentActivity> findAllByPlanIdOrderByDueDateAsc(UUID planId);
 
-    List<DevelopmentActivity> findAllByPlanIdAndStatus(UUID planId, DevelopmentActivityStatus status);
-
-    List<DevelopmentActivity> findAllBySkillId(UUID skillId);
+    List<DevelopmentActivity> findAllByPlanIdInOrderByDueDateAsc(Collection<UUID> planIds);
 
     long countByPlanId(UUID planId);
-
-    long countByPlanIdAndStatus(UUID planId, DevelopmentActivityStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT a FROM DevelopmentActivity a WHERE a.id = :activityId")

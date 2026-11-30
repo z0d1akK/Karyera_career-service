@@ -74,7 +74,9 @@ class InternalCareerControllerIntegrationTest extends AbstractIntegrationTest {
                                 .build())))
                 .andExpect(status().isCreated()));
 
-        mockMvc.perform(asHr(post("/api/v1/career/requirements/{id}/publish", id(created))))
+        mockMvc.perform(asHr(post("/api/v1/career/requirements/{id}/publish", id(created)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"expectedVersion\":0}"))
                 .andExpect(status().isOk());
 
         return id(created);

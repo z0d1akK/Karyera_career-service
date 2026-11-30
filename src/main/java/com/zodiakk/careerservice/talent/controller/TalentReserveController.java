@@ -1,5 +1,7 @@
 package com.zodiakk.careerservice.talent.controller;
 
+import java.util.Map;
+
 import com.zodiakk.careerservice.common.dto.PageRequestDto;
 import com.zodiakk.careerservice.common.dto.response.ApiErrorResponse;
 import com.zodiakk.careerservice.common.dto.response.ValidationErrorResponse;
@@ -142,12 +144,12 @@ public class TalentReserveController {
 
     @PostMapping("/{id}/screening-candidates")
     @Operation(summary = "Nominate selected screening rows into the reserve")
-    public ResponseEntity<java.util.Map<String, Integer>> includeScreening(
+    public ResponseEntity<Map<String, Integer>> includeScreening(
             @PathVariable UUID id,
             @Valid @RequestBody ScreeningIncludeRequestDto request
     ) {
         int included = talentReserveService.includeScreeningCandidates(id, request.employeeIds());
-        return ResponseEntity.ok(java.util.Map.of("included", included));
+        return ResponseEntity.ok(Map.of("included", included));
     }
 
     @PostMapping("/{id}/screenings")
